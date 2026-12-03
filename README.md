@@ -176,3 +176,9 @@ Original Pit Wall by [Juanpe Catalán](https://github.com/Juanpe). Pit Wall Plus
 ## 👮🏻 License
 
 Pit Wall Plus is available under the [MIT license](LICENSE).
+
+## Thanks
+
+Thank you to [Juanpe Catalán](https://github.com/Juanpe) for building and sharing [Pit Wall](https://github.com/Juanpe/orca-pit-wall). It's been genuinely useful in my day-to-day Orca workflow, especially when I have several agents running and need to see which ones need my attention.
+
+Pit Wall Plus builds on that idea. I added a few details I often look for, such as how a session was launched and which provider it uses, along with separate **To do**, **Waiting on you**, and **Working** views.
