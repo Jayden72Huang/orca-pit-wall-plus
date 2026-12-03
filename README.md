@@ -1,13 +1,6 @@
-![Pit Wall: who is waiting on you, who is working, every worktree](assets/cover.png)
+# Pit Wall Plus
 
-<p align="center">
-  <a href="#installation"><img src="https://img.shields.io/badge/Orca-1.4.259%2B-222222" alt="Orca 1.4.259+"></a>
-  <a href="#installation"><img src="https://img.shields.io/badge/Orca_plugin-panel-4BC51D" alt="Orca plugin panel"></a>
-  <a href="#contributing"><img src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white" alt="TypeScript"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT license"></a>
-</p>
-
-# Pit Wall
+An independent fork of [Pit Wall](https://github.com/Juanpe/orca-pit-wall) by Juanpe Catalán, based on upstream v0.4.2 and maintained by [Jayden72Huang](https://github.com/Jayden72Huang).
 
 **Who is waiting on you. Who is working. Every worktree.**
 
@@ -15,7 +8,7 @@ Run a few coding agents at once and the hard part stops being the code. One
 asked a question ten minutes ago, another needs permission, a third finished
 and is sitting idle, and you only notice when you go looking.
 
-Pit Wall is a read-only side panel for Orca that answers that at a glance.
+Pit Wall Plus is a monitoring side panel for Orca that answers that at a glance.
 It draws every open agent session as an org chart (you → projects →
 sessions), each state with its own icon, and tells you what to do next. Built around
 "one task = one worktree = one session".
@@ -31,17 +24,15 @@ Let's get back to work 🙂
   <a href="#contributing">❤️ Contributing</a>
 </p>
 
-<p align="center">
-  <img src="assets/pit-wall-overview.png" alt="Pit Wall's overview: counters for sessions waiting, working and idle, an org chart of four projects with an icon per session state, and a What to do now list led by a permission request." width="420">
-</p>
-
 <a name="features"></a>
 
 ## 🌟 Features
 
 - 🚦 **See every session's state:** permission, question, idle, done or working, each with its own icon and color. Only what needs you moves.
 - 🗺 **Org chart:** you → projects → open sessions, with the projects that need you first.
-- 🎯 **What to do now:** the sessions that have waited on you the longest, with their last message.
+- 🎯 **What to do now:** switch between To do, Waiting on you (permissions and questions), and Working. Filter by CLI, automation, manually created sessions, or unknown source.
+- **Compact layout:** collapse or expand the project map. Narrow panels default to the summary.
+- **Session focus:** the current terminal session lights up briefly on selection and keeps an outline. Cards show provider names and clickable workspace paths.
 - 👀 **Put seen sessions aside:** finished ones you already opened stop counting as pending, until the agent moves again.
 - 😴 **Catch stuck agents:** sessions Orca still calls "working" but that were cut off show up as idle, waiting on you.
 - 🌳 **Every worktree, by project:** branch, PR state, checks and how many agents wait or work there.
@@ -56,7 +47,7 @@ Let's get back to work 🙂
 Needs **Orca 1.4.259** or later.
 
 ```sh
-orca plugin install Juanpe/orca-pit-wall
+orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.0
 ```
 
 Orca shows what the plugin can do and asks you to re-run the command with
@@ -65,11 +56,11 @@ Orca shows what the plugin can do and asks you to re-run the command with
 Then open the panel:
 
 ```sh
-orca plugin open juanpe.pit-wall --panel pit-wall
+orca plugin open jayden72huang.pit-wall-plus --panel pit-wall-plus
 ```
 
 Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
-Orca installs the newest `vX.Y.Z` tag. Update with `orca plugin update juanpe.pit-wall`.
+Omit the tag to install the newest release. Update with `orca plugin update jayden72huang.pit-wall-plus`.
 
 <a name="usage"></a>
 
@@ -134,17 +125,19 @@ With *Reduce motion* turned on in macOS, nothing moves.
 
 ## 🔒 Permissions
 
+Session focus and launch history use Orca profile databases on macOS, opened with read-only SQLite queries. When those records are unavailable, the panel still loads and sources without verified metadata show as Unknown. Session and workspace data are processed locally.
+
 | Access | Why |
 | --- | --- |
 | `trusted-worker` | Its own Node process, to read Orca and run `orca worktree ps` |
 | `workspace:read` | List your worktrees and the agents in them |
 | `agent:read` | Refresh the moment an agent changes state |
 | `workspace:write` | Only `terminal.focus` and `workspace.open`, when you click |
-| `storage:own` | Only the list of sessions you already saw, in the plugin's own folder |
+| `storage:own` | Seen sessions and source filter preferences in the plugin's own storage |
 
-Pit Wall changes nothing in Orca. Disable it with
-`orca plugin disable juanpe.pit-wall`, or remove it with
-`orca plugin uninstall juanpe.pit-wall`, which also deletes its folder.
+The panel opens terminals, workspaces, and GitHub PR links when you select them. Disable it with
+`orca plugin disable jayden72huang.pit-wall-plus`, or remove it with
+`orca plugin uninstall jayden72huang.pit-wall-plus`, which also deletes its folder.
 
 <a name="contributing"></a>
 
@@ -152,7 +145,7 @@ Pit Wall changes nothing in Orca. Disable it with
 
 Found a bug? Want another view? I'd love to hear about it.
 
-- [Open an issue](https://github.com/Juanpe/orca-pit-wall/issues) with a screenshot.
+- [Open an issue](https://github.com/Jayden72Huang/orca-pit-wall-plus/issues) with a screenshot.
 - Suggest an improvement or send a pull request.
 
 To work on it, load this folder as a development plugin:
@@ -160,7 +153,7 @@ To work on it, load this folder as a development plugin:
 ```sh
 orca plugin dev watch . --check --shot .orca/shots   # load and reload on save
 orca plugin test . --json                             # src/*.test.ts
-orca plugin shot local.pit-wall --width 320 --json    # screenshot of the panel
+orca plugin shot local.pit-wall-plus --width 320 --json    # screenshot of the panel
 orca plugin dev request . snapshot --json             # what the worker sends the panel
 npx -p typescript tsc -p .                            # types (after `orca plugin types .`)
 ```
@@ -176,10 +169,10 @@ When you're done, `orca plugin dev unload .` removes the development copy.
 
 ## 👨🏻‍💻 Author
 
-Made by [Juanpe Catalán](https://github.com/Juanpe).
+Original Pit Wall by [Juanpe Catalán](https://github.com/Juanpe). Pit Wall Plus maintained by [Jayden72Huang](https://github.com/Jayden72Huang).
 
 <a name="license"></a>
 
 ## 👮🏻 License
 
-Pit Wall is available under the [MIT license](LICENSE).
+Pit Wall Plus is available under the [MIT license](LICENSE).

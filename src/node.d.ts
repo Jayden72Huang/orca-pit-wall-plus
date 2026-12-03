@@ -7,3 +7,28 @@ declare module 'node:child_process' {
     callback: (error: Error | null, stdout: string, stderr: string) => void
   ): unknown
 }
+
+declare module 'node:crypto' {
+  interface Hash {
+    update(text: string): Hash
+    digest(encoding: 'hex'): string
+  }
+  export function createHash(algorithm: string): Hash
+}
+
+declare module 'node:os' {
+  export function homedir(): string
+  export function platform(): string
+}
+
+declare module 'node:fs/promises' {
+  export function readFile(path: string, encoding: 'utf8'): Promise<string>
+}
+
+declare module 'node:fs' {
+  export function watch(
+    path: string,
+    options: { persistent: boolean },
+    listener: (event: string, filename: string | null) => void
+  ): { close(): void; on(event: 'error', listener: () => void): void }
+}

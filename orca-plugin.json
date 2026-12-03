@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
-  "id": "pit-wall",
-  "name": "Pit Wall",
-  "version": "0.4.2",
-  "description": "Read-only panel: who is waiting on you, who is working, the state of every worktree and the PRs that need you. Each agent state has its own icon, and only what needs you moves.",
+  "id": "pit-wall-plus",
+  "name": "Pit Wall Plus",
+  "version": "0.5.0",
+  "description": "Orca sidebar for reviewing agent sessions, worktrees and pull requests, with action tabs, source filters and a compact project map.",
   "engines": {
     "orca": ">=1.4.259"
   },
@@ -13,8 +13,8 @@
   "contributes": {
     "panels": [
       {
-        "id": "pit-wall",
-        "title": "Pit Wall",
+        "id": "pit-wall-plus",
+        "title": "Pit Wall Plus",
         "icon": "bell",
         "entry": "panel/index.html",
         "ui": "html"
@@ -33,32 +33,6 @@
     },
     {
       "kind": "storage:own"
-    }
-  ],
-  "cover": {
-    "path": "assets/cover.png",
-    "alt": "Pit Wall next to its tagline: who is waiting on you, who is working, every worktree."
-  },
-  "screenshots": [
-    {
-      "path": "assets/screenshot-overview.png",
-      "alt": "The Overview tab: counters, an org chart of projects with an icon per session state, and What to do now.",
-      "caption": "Every agent at a glance"
-    },
-    {
-      "path": "assets/screenshot-sessions.png",
-      "alt": "The Sessions tab: sessions waiting on you with their last message, then sessions still working with their current tool.",
-      "caption": "What to do now"
-    },
-    {
-      "path": "assets/screenshot-worktrees.png",
-      "alt": "The Worktrees tab: worktrees grouped by project, each with its PR state, checks and agents waiting or working.",
-      "caption": "Every worktree, by project"
-    },
-    {
-      "path": "assets/screenshot-prs.png",
-      "alt": "The PRs tab: pull requests sorted by checks failing, checks running, ready for review and drafts, each with its checks and the agents in its worktree.",
-      "caption": "PRs that need you"
     }
   ]
 }

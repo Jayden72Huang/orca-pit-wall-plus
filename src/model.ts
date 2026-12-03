@@ -1,7 +1,7 @@
 // Pure logic: joins what the plugin API reports with what `orca worktree ps --json` adds
 // (PRs, session titles, last messages), and sorts it into the panel's sections.
 // No Orca calls here, so src/model.test.ts can feed it fixtures.
-import type { AgentRow, AgentState, PrInfo, Snapshot, WorktreeRow } from './protocol'
+import type { AgentRow, AgentState, PrInfo, SessionOrigin, Snapshot, WorktreeRow } from './protocol'
 
 /** A `workspace.list` row with its `agents.list` answer. */
 export type ApiWorkspace = {
@@ -27,12 +27,13 @@ export type ApiAgent = {
 /** The subset of one `orca worktree ps --json` worktree this panel reads. */
 export type CliWorktree = {
   worktreeId: string
+  hostId?: string
   displayName?: string
   identity?: { key?: string } | null
   linkedPR?: {
     number: number
     state: string
-    title: string
+    title?: string | null
     url?: string | null
     checksStatus?: string | null
     checksSummary?: { passed?: number; total?: number } | null
@@ -42,7 +43,11 @@ export type CliWorktree = {
 }
 
 export type CliAgent = {
+  agentType?: string
   address?: string
+  paneKey?: string
+  orcaSessionId?: string
+  origin?: SessionOrigin
   state?: string
   stateStartedAt?: number
   conversationName?: string | null
@@ -91,6 +96,8 @@ function matchAgent(agent: ApiAgent, pool: CliAgent[]): CliAgent | undefined {
     const exact = pool.find((c) => c.address === agent.terminalId)
     if (exact) return exact
   }
+  const sameSession = pool.find((c) => sameAgentSession(agent, c))
+  if (sameSession) return sameSession
   let best: CliAgent | undefined
   let bestDelta = SAME_STATE_MS
   for (const c of pool) {
@@ -104,6 +111,11 @@ function matchAgent(agent: ApiAgent, pool: CliAgent[]): CliAgent | undefined {
   return best
 }
 
+function sameAgentSession(agent: ApiAgent, cli?: CliAgent): boolean {
+  const id = agent.sessionId?.replace(/^orca_session_id:/, '')
+  return !!id && id === cli?.orcaSessionId?.replace(/^orca_session_id:/, '')
+}
+
 /** A main-agent state that means its turn is over: it finished, asks, or waits for a permission. */
 function isSettled(state: string | undefined): state is 'done' | 'waiting' | 'blocked' {
   return state === 'done' || state === 'waiting' || state === 'blocked'
@@ -115,7 +127,8 @@ function workingSubagent(cli: CliAgent | undefined) {
 }
 
 function prInfo(pr: CliWorktree['linkedPR']): PrInfo | null {
-  if (!pr) return null
+  // Orca may have only a PR number and state before the details are available.
+  if (!pr || typeof pr.title !== 'string') return null
   const checks = pr.checksStatus
   return {
     number: pr.number,
@@ -207,6 +220,8 @@ export function buildSnapshot(
       // The API can also keep "working" after a session is cut off (Esc, Ctrl-C, a crash). When the
       // CLI answered for this workspace and does not see it working, it is idle at its prompt.
       const stale = agent.state === 'working' && !!cw && match?.state !== 'working'
+      const exactMatch = (agent.terminalId && agent.terminalId === match?.address) || sameAgentSession(agent, match)
+      const agentKind = agent.agent || (exactMatch ? match?.agentType : undefined)
       const row: AgentRow = {
         key: `${ws.id}|${ws.name}|${terminalId}|${index}`,
         state: settled ? settled.state : stale ? 'idle' : agent.state,
@@ -217,7 +232,10 @@ export function buildSnapshot(
         title,
         lastMessage: flatten(match?.lastAssistantMessage),
         activity: agent.state === 'working' && !stale && !settled ? activityOf(match) : null,
-        terminalId
+        terminalId,
+        ...(agentKind ? { agent: agentKind } : {}),
+        ...(exactMatch && match?.paneKey ? { paneKey: match.paneKey } : {}),
+        ...(exactMatch && match?.origin ? { origin: match.origin } : {})
       }
       if (row.state === 'working') {
         agentsWorking++

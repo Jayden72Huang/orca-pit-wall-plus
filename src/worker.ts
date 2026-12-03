@@ -5,7 +5,9 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
 import { buildSnapshot, type ApiWorkspace, type CliWorktree } from './model'
-import type { Snapshot } from './protocol'
+import { createOriginLookup } from './origins'
+import { readSessionSelection, watchSelectionWrites } from './selection'
+import type { SessionSelection, Snapshot } from './protocol'
 
 declare const process: { env: Record<string, string | undefined> }
 
@@ -55,8 +57,15 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  const addOrigins = createOriginLookup()
   let cliCache: { at: number; result: CliResult } | null = null
   let cliInFlight: Promise<CliResult> | null = null
+  let selectionInFlight: Promise<SessionSelection | null> | null = null
+  let lastSelection: SessionSelection | null = null
+  let selectionWatch: (() => void) | null = null
+  let startingSelectionWatch = false
+  let selectionLease: ReturnType<typeof setTimeout> | undefined
+  let selectionWrite: ReturnType<typeof setTimeout> | undefined
   let workingBin: string | null = null
 
   async function readCli(): Promise<CliResult> {
@@ -65,6 +74,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       try {
         const worktrees = await runCli(bin)
         workingBin = bin
+        await addOrigins(bin, worktrees).catch(() => {})
         return { worktrees, error: null }
       } catch (e) {
         lastError = e instanceof Error ? e.message : String(e)
@@ -104,6 +114,44 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('snapshot', async (): Promise<Snapshot> => {
     const [ws, enrichment] = await Promise.all([workspaces(), cli()])
     return buildSnapshot(ws, enrichment.worktrees, Date.now(), enrichment.error)
+  })
+
+  async function readAndPublishSelection(): Promise<SessionSelection | null> {
+    selectionInFlight ??= readSessionSelection().catch(() => null).finally(() => (selectionInFlight = null))
+    const next = await selectionInFlight
+    if (next?.paneKey !== lastSelection?.paneKey || next?.workspaceId !== lastSelection?.workspaceId) {
+      lastSelection = next
+      orca.panels.post('selection.changed', next)
+    }
+    return next
+  }
+
+  function renewSelectionWatch(): void {
+    clearTimeout(selectionLease)
+    selectionLease = setTimeout(() => {
+      selectionLease = undefined
+      clearTimeout(selectionWrite)
+      selectionWrite = undefined
+      selectionWatch?.()
+      selectionWatch = null
+    }, 6500)
+    if (selectionWatch || startingSelectionWatch) return
+    startingSelectionWatch = true
+    void watchSelectionWrites(() => {
+      if (selectionWrite || !selectionLease) return
+      selectionWrite = setTimeout(() => {
+        selectionWrite = undefined
+        void readAndPublishSelection()
+      }, 160)
+    }).then((stop) => {
+      if (selectionLease) selectionWatch = stop
+      else stop?.()
+    }).catch(() => {}).finally(() => (startingSelectionWatch = false))
+  }
+
+  orca.panels.handle('selection', () => {
+    renewSelectionWatch()
+    return readAndPublishSelection()
   })
 
   orca.panels.handle('open', async ({ workspaceId, terminalId }) => {

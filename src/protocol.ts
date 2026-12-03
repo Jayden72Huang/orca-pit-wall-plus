@@ -6,6 +6,8 @@ export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
  * working agent there (the session was cut off without telling Orca): it is waiting on you.
  */
 export type RowState = AgentState | 'idle'
+export type SessionOrigin = 'automation' | 'cli' | 'manual'
+export type SessionSelection = { workspaceId: string; paneKey: string | null }
 
 /** One agent session, ready to draw. */
 export type AgentRow = {
@@ -17,12 +19,15 @@ export type AgentRow = {
   workspace: string
   workspaceId: string
   title: string
+  agent?: string
   /** Last thing the agent said, flattened to one line and cut. */
   lastMessage: string | null
   /** For working agents: the tool it is running now, e.g. "Bash · npm test". */
   activity: string | null
   /** Terminal to focus on click; null when Orca no longer has one. */
   terminalId: string | null
+  paneKey?: string
+  origin?: SessionOrigin
 }
 
 export type PrInfo = {
@@ -59,9 +64,13 @@ export type Snapshot = {
 }
 
 declare module 'orca' {
+  interface PluginPanelEvents {
+    'selection.changed': SessionSelection | null
+  }
   interface PluginRequests {
     /** Everything the panel draws, read fresh from Orca. */
     snapshot: { output: Snapshot }
+    selection: { output: SessionSelection | null }
     /** Shows a terminal (when given and still open) or else the workspace. */
     open: {
       input: { workspaceId: string; terminalId?: string | null }

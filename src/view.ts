@@ -10,6 +10,8 @@ export const seenKey = (a: AgentRow): string => `${a.terminalId}|${a.state}|${a.
 /** Only finished or idle sessions can be put aside; a question or a permission still waits. */
 export const canBeSeen = (a: AgentRow): boolean => a.state === 'done' || a.state === 'idle'
 
+const needsIntervention = (a: AgentRow): boolean => a.state === 'blocked' || a.state === 'waiting'
+
 /** Most urgent first within a project: permission, question, idle, done, working. */
 const URGENCY: Record<RowState, number> = { blocked: 0, waiting: 1, idle: 2, done: 3, working: 4 }
 
@@ -17,12 +19,15 @@ export type Office = {
   project: string
   sessions: AgentRow[]
   fresh: number
+  needsYou: number
   working: number
   seen: number
 }
 
 export type View = {
   fresh: AgentRow[]
+  needsYou: AgentRow[]
+  toReview: AgentRow[]
   looked: AgentRow[]
   working: AgentRow[]
   offices: Office[]
@@ -33,19 +38,24 @@ export type View = {
 export function buildView(snap: Snapshot, seen: Seen): View {
   const isSeen = (a: AgentRow) => canBeSeen(a) && seen[seenKey(a)] === true
   const fresh = snap.waiting.filter((a) => !isSeen(a))
+  const needsYou = fresh.filter(needsIntervention)
+  const toReview = fresh.filter(canBeSeen)
   const looked = snap.waiting.filter(isSeen)
 
   const byProject = new Map<string, Office>()
   for (const a of [...snap.waiting, ...snap.working]) {
     let office = byProject.get(a.project)
     if (!office) {
-      office = { project: a.project, sessions: [], fresh: 0, working: 0, seen: 0 }
+      office = { project: a.project, sessions: [], fresh: 0, needsYou: 0, working: 0, seen: 0 }
       byProject.set(a.project, office)
     }
     office.sessions.push(a)
     if (a.state === 'working') office.working++
     else if (isSeen(a)) office.seen++
-    else office.fresh++
+    else {
+      office.fresh++
+      if (needsIntervention(a)) office.needsYou++
+    }
   }
   const offices = [...byProject.values()]
   for (const o of offices) {
@@ -55,9 +65,10 @@ export function buildView(snap: Snapshot, seen: Seen): View {
       return seenA - seenB || URGENCY[a.state] - URGENCY[b.state] || a.since - b.since
     })
   }
-  // Projects that need you first, then busy ones, then the rest; ties by name.
+  // Projects with prompts first, then unread results, then running sessions.
   offices.sort(
     (a, b) =>
+      Number(b.needsYou > 0) - Number(a.needsYou > 0) ||
       Number(b.fresh > 0) - Number(a.fresh > 0) ||
       Number(b.working > 0) - Number(a.working > 0) ||
       b.sessions.length - a.sessions.length ||
@@ -66,6 +77,8 @@ export function buildView(snap: Snapshot, seen: Seen): View {
 
   return {
     fresh,
+    needsYou,
+    toReview,
     looked,
     working: snap.working,
     offices,
