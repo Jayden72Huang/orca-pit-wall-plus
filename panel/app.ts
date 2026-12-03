@@ -22,6 +22,10 @@ const SELECTION_REFRESH_MS = 4000
 const EVENT_DEBOUNCE_MS = 400
 const SEEN_KEY = 'seen'
 const HIDDEN_ORIGINS_KEY = 'queue-hidden-origins'
+const TOUR_SEEN_KEY = 'first-run-guide-v1'
+const TOUR_LANGUAGE_KEY = 'guide-language'
+const PROJECT_MAP_KEY = 'project-map-expanded'
+const GITHUB_REPOSITORY = 'https://github.com/Jayden72Huang/orca-pit-wall-plus'
 /** Longest animation period in index.html; every other period divides it. */
 const ANIM_MS = 3200
 type Tab = 'overview' | 'sessions' | 'worktrees' | 'prs'
@@ -39,12 +43,61 @@ const STATE: Record<RowState, { tag: string; color: string; legend: string }> = 
 }
 
 const app = document.getElementById('app') as HTMLElement
+const tour = document.querySelector<HTMLDialogElement>('#tour-dialog')!
+const tourTitle = document.getElementById('tour-title')!
+const tourText = document.getElementById('tour-text')!
+const tourProgress = document.getElementById('tour-progress')!
+const tourLanguages = document.getElementById('tour-languages')!
+const tourBack = document.querySelector<HTMLButtonElement>('#tour-back')!
+const tourNext = document.querySelector<HTMLButtonElement>('#tour-next')!
+const tourSkip = document.querySelector<HTMLButtonElement>('#tour-skip')!
+let tourLanguage: 'en' | 'zh-CN' = /^zh\b/i.test(navigator.language) ? 'zh-CN' : 'en'
+let tourLanguageSave = Promise.resolve()
+const localized = (english: string, simplifiedChinese: string): string => tourLanguage === 'zh-CN' ? simplifiedChinese : english
+const tourSteps = [
+  {
+    target: '#jump-needs-you',
+    title: () => localized('Start with what needs you', '先看哪里需要你介入'),
+    text: () => localized('Waiting on you counts permission requests and questions. The lock and question mark show each count. Click the counter to jump to those sessions.', 'Waiting on you 统计等你授权或回答的会话。锁和问号分别标出数量，点击统计卡即可跳到对应列表。')
+  },
+  {
+    target: '.queue-tabs',
+    title: () => localized('Check the right queue', '按状态查看会话'),
+    text: () => localized('Use To do to review new results and pending items, Waiting on you for approvals and questions, and Working to see what is still running.', 'To do 查看待处理或验收的会话，Waiting on you 查看等你授权或回答的会话，Working 查看还在运行的任务。')
+  },
+  {
+    target: '#queue-source-trigger',
+    title: () => localized('Filter by how a session started', '按创建来源筛选'),
+    text: () => localized('Show or hide sessions created by the CLI, automations, or the desktop UI. Unknown means Orca could not verify the source. Filtering only changes what this queue shows.', '筛选可显示或隐藏 CLI、自动化、手动创建及来源未知的会话。筛选只改变列表显示。')
+  },
+  {
+    target: '.current-session, #queue-results .item',
+    fallback: '#queue-heading',
+    title: () => localized('Find the session you are viewing', '找到你正在看的会话'),
+    text: () => localized('On macOS, Current Session follows the active Orca terminal above the queue. A card title opens its terminal, and its folder path opens the workspace. The timestamp and source are on the right.', '在 macOS 上，列表上方的 Current Session 会跟随你当前打开的 Orca 终端。点击卡片标题可回到终端，点击文件夹路径可打开工作区。右侧显示时间和来源。')
+  },
+  {
+    target: '#chart-toggle',
+    title: () => localized('See sessions grouped by project', '按项目查看并发会话'),
+    text: () => localized('Expand Project map to see which projects have sessions running or waiting. Collapse it to leave more room for the queues.', '展开 Project map，可以看各项目里哪些会话在运行或等待处理。需要快速清待办时，可以把项目图折叠起来。')
+  },
+  {
+    target: '#panel-tabs',
+    title: () => localized('Review sessions, worktrees and PRs', '检查会话、工作区和 PR'),
+    text: () => localized('Sessions shows the full session list. Worktrees shows branches and their checks by project. PRs puts failed checks first, followed by running checks and reviews.', 'Sessions 查看完整会话列表，Worktrees 按项目查看分支和检查状态，PRs 优先显示检查失败的 PR，再列出检查中和待审阅的 PR。')
+  }
+]
+let tourPending = false
+let tourStep = 0
+let tourReturnTab: Tab = 'overview'
+let tourScroll = 0
 let snap: Snapshot | null = null
 let seen: Seen = {}
 let tab: Tab = 'overview'
 let queueFilter: QueueFilter = 'todo'
-const narrowPanel = matchMedia('(max-width: 680px)')
-let chartExpanded: boolean | null = null
+let chartExpanded = true
+let chartExpandedByDefault = true
+let chartPreferenceSave = Promise.resolve()
 let hiddenOrigins = new Set<OriginFilter>()
 let originSave = Promise.resolve()
 let error: string | null = null
@@ -167,15 +220,15 @@ function focusedWorkspace(s: Snapshot, f: Focus): string | null {
   return byName.length === 1 ? byName[0].workspaceId : null
 }
 
-/** Opens a PR in the browser. Orca asks the first time for a host the plugin has not opened before. */
-function openPr(url: string): void {
+/** Orca can ask for permission the first time the plugin opens a host. */
+function openExternal(url: string, description: string): void {
   if (!orca.shell) {
     error = 'Opening links needs the Orca desktop app.'
     render()
     return
   }
   orca.shell.openExternal(url).catch((e: unknown) => {
-    error = `Could not open the PR: ${e instanceof Error ? e.message : String(e)}`
+    error = `Could not open ${description}: ${e instanceof Error ? e.message : String(e)}`
     render()
   })
 }
@@ -456,7 +509,7 @@ function queueSourceFilter(): string {
   </details>`
 }
 
-function overviewQueue(view: View, active: AgentRow | undefined): string {
+function overviewQueue(view: View): string {
   const queues: Record<QueueFilter, { label: string; items: AgentRow[]; empty: string }> = {
     todo: { label: 'To do', items: view.fresh, empty: 'Nothing new to check.' },
     'needs-you': { label: 'Waiting on you', items: view.needsYou, empty: NO_INTERVENTION },
@@ -467,7 +520,6 @@ function overviewQueue(view: View, active: AgentRow | undefined): string {
   const matching = visible(current.items)
   const preview = queueFilter === 'todo' && !hiddenOrigins.size
   const displayed = preview ? matching.slice(0, 6) : matching
-  const showCurrent = active && !hiddenOrigins.has(active.origin ?? 'unknown') && !displayed.some(isSelectedSession)
   const empty = hiddenOrigins.size === SESSION_ORIGINS.length
     ? 'No sources selected.'
     : current.items.length ? 'No sessions match the selected sources.' : current.empty
@@ -483,10 +535,6 @@ function overviewQueue(view: View, active: AgentRow | undefined): string {
       </nav>
       ${queueSourceFilter()}
     </div>
-    ${showCurrent ? `<div class="queue-current">
-      <span class="queue-current-label">Current session</span>
-      ${item(active, false, true)}
-    </div>` : ''}
     <div id="queue-results" role="tabpanel" data-queue-tone="${queueFilter}" aria-labelledby="queue-${queueFilter}" tabindex="0">
       ${sessionRows(displayed, empty, true)}
       ${preview && matching.length > 6 ? `<button class="hint" data-tab="sessions">See all ${matching.length} →</button>` : ''}
@@ -497,7 +545,6 @@ function overviewQueue(view: View, active: AgentRow | undefined): string {
 
 function overview(view: View, active: AgentRow | undefined): string {
   const k = view.kpis
-  const expanded = chartExpanded ?? !narrowPanel.matches
   const legend = (['blocked', 'waiting', 'idle', 'done', 'working'] as RowState[])
     .map((s) => `<span>${icon(s)}${STATE[s].legend}</span>`)
     .join('')
@@ -510,11 +557,11 @@ function overview(view: View, active: AgentRow | undefined): string {
       ${kpi('Projects', k.projects, 'var(--c-done)')}
       ${kpi('Worktrees', k.worktrees, 'var(--muted)')}
     </div>
-    <button class="chart-toggle" id="chart-toggle" aria-expanded="${expanded}" aria-controls="chart" data-chart-toggle>
+    <button class="chart-toggle" id="chart-toggle" aria-expanded="${chartExpanded}" aria-controls="chart" data-chart-toggle>
       <span class="chart-chevron" aria-hidden="true"></span><span>Project map</span>
       <span class="chart-count">${k.projects} project${k.projects === 1 ? '' : 's'} · ${k.sessions} session${k.sessions === 1 ? '' : 's'}</span>
     </button>
-    <div class="chart" id="chart"${expanded ? '' : ' hidden'}>
+    <div class="chart" id="chart"${chartExpanded ? '' : ' hidden'}>
       <svg class="wires" id="wires"></svg>
       <div class="me" id="me"><span class="badge">YOU</span>
         <div><b>You · in command</b><small>${k.sessions} open session${k.sessions === 1 ? '' : 's'}</small></div></div>
@@ -525,7 +572,11 @@ function overview(view: View, active: AgentRow | undefined): string {
       }
       <div class="legend">${legend}</div>
     </div>
-    ${overviewQueue(view, active)}`
+    ${active ? `<section class="current-session" aria-labelledby="current-session-heading">
+      <h2 id="current-session-heading">Current Session</h2>
+      ${item(active, false, true)}
+    </section>` : ''}
+    ${overviewQueue(view)}`
 }
 
 function sessions(view: View): string {
@@ -588,19 +639,167 @@ function prs(view: View): string {
     <p class="hint">Click a PR → open its worktree.</p>`
 }
 
+function headerSettings(): string {
+  const label = localized('Settings', '设置')
+  return `<details id="header-settings" class="header-settings">
+    <summary id="settings-trigger" class="header-control" data-settings-focus aria-label="${label}" title="${label}">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9.5 3h5l.6 2.8 1.5.9 2.7-.9 2.5 4.3-2.1 1.9v1.8l2.1 1.9-2.5 4.3-2.7-.9-1.5.9-.6 2h-5l-.6-2-1.5-.9-2.7.9-2.5-4.3 2.1-1.9V12l-2.1-1.9 2.5-4.3 2.7.9 1.5-.9L9.5 3Z"/><circle cx="12" cy="12.9" r="3"/>
+      </svg>
+    </summary>
+    <fieldset class="header-settings-menu">
+      <legend>${label}</legend>
+      <label>${localized('Guide language', '引导语言')}
+        <select id="settings-guide-language" data-settings-focus>
+          <option lang="en" value="en"${tourLanguage === 'en' ? ' selected' : ''}>English</option>
+          <option lang="zh-CN" value="zh-CN"${tourLanguage === 'zh-CN' ? ' selected' : ''}>简体中文</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="settings-map-expanded" data-settings-focus${chartExpandedByDefault ? ' checked' : ''}>
+        ${localized('Expand Project Map on open', '打开时展开项目图')}
+      </label>
+    </fieldset>
+  </details>`
+}
+
 function header(): string {
   const live = liveText()
   return `<header>
-    <div class="brand"><span class="logo">P</span>PIT WALL PLUS</div>
-    <div class="live${live.ok ? '' : ' off'}" id="live"><span class="dot"></span>${esc(live.text)}</div>
+    <div class="brand">
+      <img class="logo" src="./pit-wall-plus.png" width="27" height="27" alt="">
+      <span class="brand-name">PIT WALL</span><span class="brand-edition">PLUS</span>
+    </div>
+    <div class="header-actions">
+      <div class="live${live.ok ? '' : ' off'}" id="live" title="${esc(live.text)}" aria-label="${esc(live.text)}"><span class="dot"></span><span class="live-state">${live.ok ? 'live' : 'offline'}</span><span class="live-detail">${esc(live.text)}</span></div>
+      <div class="header-controls">
+        <button class="header-control" id="tour-trigger" type="button" aria-haspopup="dialog" aria-label="${localized('Open quick tour', '打开新手引导')}" title="${localized('Quick tour', '新手引导')}"${snap ? '' : ' disabled'}>?</button>
+        ${headerSettings()}
+        <button class="header-control github-star" id="github-star" type="button" aria-label="${localized('Star Pit Wall Plus on GitHub', '在 GitHub 为 Pit Wall Plus 点星')}" title="${localized('Star on GitHub', '在 GitHub 点星')}">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.8Z"/></svg>
+        </button>
+      </div>
+    </div>
   </header>`
 }
 
 function tabs(view: View): string {
   const t = (id: Tab, label: string, n?: number) =>
     `<button role="tab" data-tab="${id}" aria-selected="${tab === id}">${label}${n !== undefined ? `<span class="n">${n}</span>` : ''}</button>`
-  return `<nav role="tablist">${t('overview', 'Overview')}${t('sessions', 'Sessions', view.kpis.fresh)}${t('worktrees', 'Worktrees', view.kpis.worktrees)}${t('prs', 'PRs', view.prs.active)}</nav>`
+  return `<nav id="panel-tabs" role="tablist">${t('overview', 'Overview')}${t('sessions', 'Sessions', view.kpis.sessions)}${t('worktrees', 'Worktrees', view.kpis.worktrees)}${t('prs', 'PRs', view.prs.active)}</nav>`
 }
+
+async function loadPanelPreferences(): Promise<void> {
+  try {
+    const [seenGuide, language, expandMap] = await Promise.all([
+      orca.storage.get(TOUR_SEEN_KEY),
+      orca.storage.get(TOUR_LANGUAGE_KEY),
+      orca.storage.get(PROJECT_MAP_KEY)
+    ])
+    tourPending = seenGuide !== true
+    if (language === 'en' || language === 'zh-CN') tourLanguage = language
+    if (typeof expandMap === 'boolean') chartExpanded = chartExpandedByDefault = expandMap
+  } catch {
+    // When settings are unavailable, the guide can still be opened from the header.
+  }
+}
+
+function highlightTourTarget(scroll: boolean): void {
+  app.querySelector('.tour-target')?.classList.remove('tour-target')
+  const { target, fallback } = tourSteps[tourStep]
+  const element = app.querySelector(target) ?? (fallback ? app.querySelector(fallback) : null)
+  if (!element) {
+    tour.style.setProperty('--tour-top', '8px')
+    return
+  }
+  element.classList.add('tour-target')
+  let area = element.getBoundingClientRect()
+  if (scroll && (area.top < 8 || area.bottom > window.innerHeight - 8)) {
+    element.scrollIntoView({ block: 'start' })
+    area = element.getBoundingClientRect()
+  }
+  const height = tour.offsetHeight
+  const below = area.bottom + 10
+  const above = area.top - height - 10
+  const bottom = Math.max(8, window.innerHeight - height - 8)
+  const top = below <= bottom ? below : above >= 8 ? above : bottom
+  tour.style.setProperty('--tour-top', `${Math.max(8, top)}px`)
+}
+
+function showTourStep(): void {
+  tour.lang = tourLanguage
+  tourLanguages.setAttribute('aria-label', localized('Guide language', '引导语言'))
+  tourLanguages.querySelectorAll('button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.value === tourLanguage))
+  })
+  tourTitle.textContent = tourSteps[tourStep].title()
+  tourText.textContent = tourSteps[tourStep].text()
+  tourProgress.textContent = localized(`Quick tour · ${tourStep + 1} of ${tourSteps.length}`, `新手引导 · ${tourStep + 1} / ${tourSteps.length}`)
+  tourBack.textContent = localized('Back', '上一步')
+  tourBack.disabled = tourStep === 0
+  tourSkip.textContent = localized('Skip', '跳过')
+  tourNext.textContent = tourStep === tourSteps.length - 1 ? localized('Done', '完成') : localized('Next', '下一步')
+  highlightTourTarget(true)
+}
+
+function startTour(): void {
+  tourPending = false
+  tourStep = 0
+  tourReturnTab = tab
+  tourScroll = window.scrollY
+  if (tab !== 'overview') {
+    tab = 'overview'
+    render()
+  }
+  tour.showModal()
+  showTourStep()
+  tourNext.focus({ preventScroll: true })
+}
+
+function closeTour(): void {
+  tour.close()
+  app.querySelector('.tour-target')?.classList.remove('tour-target')
+  if (tab !== tourReturnTab) {
+    tab = tourReturnTab
+    render()
+  }
+  window.scrollTo(0, tourScroll)
+  document.getElementById('tour-trigger')?.focus({ preventScroll: true })
+  void orca.storage.set(TOUR_SEEN_KEY, true).catch(() => console.warn('[pit-wall] could not save guide preference'))
+}
+
+tourBack.addEventListener('click', () => {
+  tourStep--
+  showTourStep()
+  if (tourBack.disabled) tourNext.focus({ preventScroll: true })
+})
+tourNext.addEventListener('click', () => {
+  if (tourStep === tourSteps.length - 1) closeTour()
+  else {
+    tourStep++
+    showTourStep()
+  }
+})
+tourSkip.addEventListener('click', closeTour)
+function setTourLanguage(language: string | undefined): void {
+  if ((language !== 'en' && language !== 'zh-CN') || language === tourLanguage) return
+  tourLanguage = language
+  if (tour.open) showTourStep()
+  render()
+  tourLanguageSave = tourLanguageSave
+    .then(async () => { await orca.storage.set(TOUR_LANGUAGE_KEY, language) })
+    .catch(() => console.warn('[pit-wall] could not save guide language'))
+}
+
+tourLanguages.addEventListener('click', (event) => {
+  setTourLanguage((event.target as HTMLElement).closest('button')?.value)
+})
+tour.addEventListener('cancel', (event) => {
+  event.preventDefault()
+  closeTour()
+})
+window.addEventListener('resize', () => {
+  if (tour.open) highlightTourTarget(false)
+})
 
 /**
  * A redraw replaces the panel's HTML. One that lands between pressing and releasing the mouse removes
@@ -659,20 +858,24 @@ function draw(): void {
           : prs(view)
   // Keep the reader where they were across the 5 s redraws.
   const y = window.scrollY
-  const openDetails = !!app.querySelector('details[open]:not(.queue-source-filter)')
+  const openDetails = !!app.querySelector('details[open]:not(.queue-source-filter, .header-settings)')
   const openedSourceFilter = !!app.querySelector('.queue-source-filter[open]')
-  const selectedQueueControl = document.activeElement?.closest<HTMLElement>(
-    '[data-queue-filter], [data-queue-jump], [data-source-focus], [data-chart-toggle]'
+  const settingsOpen = !!app.querySelector('.header-settings[open]')
+  const focusedControl = document.activeElement?.closest<HTMLElement>(
+    '[data-queue-filter], [data-queue-jump], [data-source-focus], [data-chart-toggle], [data-settings-focus], #tour-trigger, #github-star'
   )
   // Every animation shares one clock, so a redraw continues them instead of restarting them.
   document.documentElement.style.setProperty('--phase', `-${Date.now() % ANIM_MS}ms`)
   app.innerHTML = header() + tabs(view) + alerts + body
-  if (openDetails) app.querySelector('details:not(.queue-source-filter)')?.setAttribute('open', '')
+  if (openDetails) app.querySelector('details:not(.queue-source-filter, .header-settings)')?.setAttribute('open', '')
   if (openedSourceFilter) app.querySelector('.queue-source-filter')?.setAttribute('open', '')
-  if (selectedQueueControl) document.getElementById(selectedQueueControl.id)?.focus({ preventScroll: true })
+  if (settingsOpen) app.querySelector('.header-settings')?.setAttribute('open', '')
+  if (focusedControl) document.getElementById(focusedControl.id)?.focus({ preventScroll: true })
   window.scrollTo(0, y)
   layoutChart()
   flashSelection(active?.paneKey ?? null)
+  if (tourPending) startTour()
+  else if (tour.open) highlightTourTarget(false)
 }
 
 function flashSelection(pane: string | null): void {
@@ -737,9 +940,18 @@ function selectQueue(filter: QueueFilter, jump = false): void {
 }
 
 app.addEventListener('click', (event) => {
+  const clicked = event.target as HTMLElement
+  if (clicked.closest('#tour-trigger')) {
+    startTour()
+    return
+  }
+  if (clicked.closest('#github-star')) {
+    openExternal(GITHUB_REPOSITORY, 'GitHub')
+    return
+  }
   const chartToggle = (event.target as HTMLElement).closest('[data-chart-toggle]')
   if (chartToggle) {
-    chartExpanded = chartToggle.getAttribute('aria-expanded') !== 'true'
+    chartExpanded = !chartExpanded
     render()
     return
   }
@@ -750,7 +962,7 @@ app.addEventListener('click', (event) => {
   // PR links, workspace links and session controls lead to three separate targets.
   const pr = (event.target as HTMLElement).closest<HTMLElement>('[data-pr]')
   if (pr?.dataset.pr) {
-    openPr(pr.dataset.pr)
+    openExternal(pr.dataset.pr, 'the PR')
     return
   }
   const target = (event.target as HTMLElement).closest<HTMLElement>(
@@ -774,6 +986,19 @@ app.addEventListener('click', (event) => {
 
 app.addEventListener('change', (event) => {
   const input = event.target
+  if (input instanceof HTMLSelectElement && input.id === 'settings-guide-language') {
+    setTourLanguage(input.value)
+    return
+  }
+  if (input instanceof HTMLInputElement && input.id === 'settings-map-expanded') {
+    const expanded = input.checked
+    chartExpanded = chartExpandedByDefault = expanded
+    render()
+    chartPreferenceSave = chartPreferenceSave
+      .then(async () => { await orca.storage.set(PROJECT_MAP_KEY, expanded) })
+      .catch(() => console.warn('[pit-wall] could not save project map preference'))
+    return
+  }
   if (!(input instanceof HTMLInputElement) || !input.dataset.queueOrigin) return
   const origin = input.dataset.queueOrigin as OriginFilter
   const next = new Set(hiddenOrigins)
@@ -783,17 +1008,19 @@ app.addEventListener('change', (event) => {
 })
 
 document.addEventListener('click', (event) => {
-  if (!(event.target as HTMLElement).closest('.queue-source-filter')) {
+  const target = event.target as HTMLElement
+  if (!target.closest('.queue-source-filter')) {
     app.querySelector('.queue-source-filter[open]')?.removeAttribute('open')
   }
+  if (!target.closest('.header-settings')) app.querySelector('.header-settings[open]')?.removeAttribute('open')
 })
 
 app.addEventListener('keydown', (event) => {
-  const sourceFilter = (event.target as HTMLElement).closest<HTMLDetailsElement>('.queue-source-filter[open]')
-  if (sourceFilter && event.key === 'Escape') {
+  const popup = (event.target as HTMLElement).closest<HTMLDetailsElement>('.queue-source-filter[open], .header-settings[open]')
+  if (popup && event.key === 'Escape') {
     event.preventDefault()
-    sourceFilter.open = false
-    document.getElementById('queue-source-trigger')?.focus()
+    popup.open = false
+    popup.querySelector('summary')?.focus()
     return
   }
   const current = (event.target as HTMLElement).closest<HTMLElement>('[data-queue-filter]')?.dataset.queueFilter
@@ -810,7 +1037,6 @@ app.addEventListener('keydown', (event) => {
   selectQueue(QUEUE_FILTERS[next])
 })
 
-narrowPanel.addEventListener('change', render)
 new ResizeObserver(() => layoutChart()).observe(document.body)
 
 /** "live · 13:58:02" while data is fresh; otherwise how old it is. */
@@ -827,6 +1053,9 @@ setInterval(() => {
   if (!live) return
   const { text, ok } = liveText()
   live.classList.toggle('off', !ok)
+  live.title = text
+  live.setAttribute('aria-label', text)
+  live.querySelector('.live-state')!.textContent = ok ? 'live' : 'offline'
   live.lastChild!.textContent = text
 }, 1000)
 
@@ -858,5 +1087,5 @@ orca.storage.onDidChange(({ key }) => {
 })
 
 render()
-void Promise.all([loadSeen(), loadHiddenOrigins()]).then(refresh)
+void Promise.all([loadSeen(), loadHiddenOrigins(), loadPanelPreferences()]).then(refresh)
 void refreshSelection()

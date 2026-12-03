@@ -15,7 +15,7 @@ Requires **Orca Desktop 1.4.259 or later**. Open a terminal and follow these thr
 1. **Install Pit Wall Plus.**
 
    ```sh
-   orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.0
+   orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.1
    ```
 
 2. **Review the permissions.** Orca prints a second install command with an `--approve` fingerprint. If you agree to the access it lists, run that exact command. [See what the plugin uses.](#permissions)
@@ -25,7 +25,7 @@ Requires **Orca Desktop 1.4.259 or later**. Open a terminal and follow these thr
    orca plugin open jayden72huang.pit-wall-plus --panel pit-wall-plus
    ```
 
-[Download the ZIP](https://github.com/Jayden72Huang/orca-pit-wall-plus/archive/refs/tags/v0.5.0.zip) if you prefer a local copy. Extract it, then run `orca plugin install "/path/to/the/extracted/folder"` using the folder that contains `orca-plugin.json`.
+[Download the ZIP](https://github.com/Jayden72Huang/orca-pit-wall-plus/archive/refs/tags/v0.5.1.zip) if you prefer a local copy. Extract it, then run `orca plugin install "/path/to/the/extracted/folder"` using the folder that contains `orca-plugin.json`.
 
 To update an existing installation, run `orca plugin update jayden72huang.pit-wall-plus`.
 
@@ -36,6 +36,8 @@ To update an existing installation, run `orca plugin update jayden72huang.pit-wa
 1. Open **Overview → What to do now**. Choose **Waiting on you** for permission requests and questions, **To do** for sessions awaiting review or action, or **Working** for running sessions.
 2. Click a session to open its terminal, or click its workspace path to open the workspace.
 3. Use **Filter** to show or hide sessions launched by the CLI, automations, or manually, as well as sessions whose launch source is unknown.
+
+The first time you open the panel, a six-step guide points out the main controls. Skip it at any time or reopen it with **?**. Use **Settings** to set the guide language and choose whether the project map opens expanded. The **star** button opens the GitHub repository.
 
 <a name="features"></a>
 
@@ -55,7 +57,7 @@ Let's get back to work 🙂
 - 🚦 **See every session's state:** permission, question, idle, done or working, each with its own icon and color. Only what needs you moves.
 - 🗺 **Org chart:** you → projects → open sessions, with the projects that need you first.
 - 🎯 **What to do now:** switch between To do, Waiting on you (permissions and questions), and Working. Filter by CLI, automation, manually created sessions, or unknown source.
-- **Compact layout:** collapse or expand the project map. Narrow panels default to the summary.
+- **Project map:** starts expanded. Collapse it from the header or change its default in Settings.
 - **Session focus:** the current terminal session lights up briefly on selection and keeps an outline. Cards show provider names and clickable workspace paths.
 - 👀 **Put seen sessions aside:** finished ones you already opened stop counting as pending, until the agent moves again.
 - 😴 **Catch stuck agents:** sessions Orca still calls "working" but that were cut off show up as idle, waiting on you.

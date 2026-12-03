@@ -11,7 +11,7 @@ Pit Wall Plus 是 Orca 的侧栏插件。多个 Agent 同时跑任务时，可�
 1. **安装 Pit Wall Plus。**
 
    ```sh
-   orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.0
+   orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.1
    ```
 
 2. **核对权限。** Orca 会列出插件需要的权限，并给出带有 `--approve` 指纹的安装命令。同意后，复制并运行 Orca 给出的完整命令。 [权限说明](#权限说明)
@@ -21,7 +21,7 @@ Pit Wall Plus 是 Orca 的侧栏插件。多个 Agent 同时跑任务时，可�
    orca plugin open jayden72huang.pit-wall-plus --panel pit-wall-plus
    ```
 
-也可以[下载 ZIP](https://github.com/Jayden72Huang/orca-pit-wall-plus/archive/refs/tags/v0.5.0.zip)，解压后执行 `orca plugin install "/解压后的插件目录"`。目录里应有 `orca-plugin.json`。
+也可以[下载 ZIP](https://github.com/Jayden72Huang/orca-pit-wall-plus/archive/refs/tags/v0.5.1.zip)，解压后执行 `orca plugin install "/解压后的插件目录"`。目录里应有 `orca-plugin.json`。
 
 以后更新插件时，运行 `orca plugin update jayden72huang.pit-wall-plus`。
 
@@ -31,11 +31,13 @@ Pit Wall Plus 是 Orca 的侧栏插件。多个 Agent 同时跑任务时，可�
 2. 点击会话标题可跳到对应终端，点击工作区路径可打开工作区。
 3. 用 **Filter** 按会话来源筛选，包括 CLI、自动化、手动创建和来源未知。
 
+首次打开面板会出现六步引导，可以随时跳过，或点右上角 **?** 重看。齿轮里可以设置引导语言和项目图的默认展开状态，旁边的星标会打开 GitHub 仓库。
+
 ## 面板说明
 
 | 标签 | 用途 |
 | --- | --- |
-| **Overview** | 查看统计、项目关系图和待处理队列。窄侧栏默认折叠项目图，点击 **Project map** 展开。 |
+| **Overview** | 查看统计、项目关系图和待处理队列。项目图默认展开，点击 **Project map** 可折叠。 |
 | **Sessions** | 查看等待介入、已完成或空闲、正在工作的会话。已查看的会话收在折叠区。 |
 | **Worktrees** | 按项目查看工作区、分支、PR 和检查状态。 |
 | **PRs** | 按处理优先级查看 PR，检查失败的排在前面。 |

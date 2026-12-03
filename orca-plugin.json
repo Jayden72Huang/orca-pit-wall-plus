@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pit-wall-plus",
   "name": "Pit Wall Plus",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Orca sidebar for reviewing agent sessions, worktrees and pull requests, with action tabs, source filters and a compact project map.",
   "engines": {
     "orca": ">=1.4.259"

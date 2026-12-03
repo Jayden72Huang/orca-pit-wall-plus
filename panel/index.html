@@ -25,6 +25,7 @@
         --c-me: #fbbf24;
         --c-automation: #c4b5fd;
         --c-selection: #93c5fd;
+        --c-tour: #fb923c;
         --wire: color-mix(in srgb, var(--c-done) 55%, transparent);
       }
       html.light {
@@ -36,6 +37,7 @@
         --c-me: #b45309;
         --c-automation: #6d28d9;
         --c-selection: #1d4ed8;
+        --c-tour: #c2410c;
         --wire: color-mix(in srgb, var(--c-done) 45%, transparent);
       }
 
@@ -49,13 +51,45 @@
 
       /* Header */
       header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .brand { display: flex; align-items: center; gap: 8px; font: 700 12px var(--mono); letter-spacing: .14em; }
-      .logo { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center;
-        background: var(--c-done); color: var(--bg); font: 800 11px var(--mono); letter-spacing: 0; }
+      .header-actions { display: flex; align-items: center; gap: 8px; }
+      .header-controls { display: flex; align-items: center; gap: 4px; }
+      .header-control { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line);
+        border-radius: 6px; color: var(--muted); font: 700 11px var(--mono); }
+      .header-control svg { width: 14px; height: 14px; }
+      .header-control:hover, .header-control:focus-visible, .header-settings[open] .header-control {
+        color: var(--c-tour); border-color: var(--c-tour); }
+      .header-control:focus-visible { outline: 1px solid var(--c-tour); outline-offset: 2px; }
+      .header-control:disabled { opacity: .55; cursor: default; }
+      .header-control.github-star { color: var(--c-tour); }
+      .header-control.github-star:hover svg { fill: color-mix(in srgb, var(--c-tour) 32%, transparent); }
+      .header-settings { position: relative; z-index: 3; }
+      .header-settings-menu { position: absolute; right: 0; top: calc(100% + 5px); width: 194px;
+        max-width: calc(100vw - 38px); min-width: 0; margin: 0; padding: 6px 8px 8px;
+        background: var(--card); border: 1px solid var(--line); border-radius: 6px;
+        box-shadow: 0 5px 18px color-mix(in srgb, var(--bg) 72%, transparent); }
+      .header-settings-menu legend { padding: 0 4px; color: var(--muted); background: var(--card); font-size: 10px; }
+      .header-settings-menu label { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; font-size: 10.5px; }
+      .header-settings-menu select { min-width: 0; margin-left: auto; padding: 2px; color: var(--fg); background: var(--bg);
+        border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+      .header-settings-menu input { margin: 0; accent-color: var(--c-tour); }
+      .header-settings-menu :is(input,select):focus-visible { outline: 1px solid var(--c-tour); outline-offset: 2px; }
+      .brand { display: flex; align-items: center; gap: 6px; font: 700 12px var(--mono); letter-spacing: .1em; white-space: nowrap; }
+      .logo { width: 27px; height: 27px; flex: none; object-fit: contain; }
+      .brand-edition { padding: 2px 5px; border: 1px solid color-mix(in srgb, var(--c-tour) 60%, var(--line));
+        border-radius: 4px; background: color-mix(in srgb, var(--c-tour) 13%, var(--card)); color: var(--c-tour);
+        font: 800 9px var(--mono); letter-spacing: .08em; }
       .live { font: 10px var(--mono); color: var(--muted); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
       .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
       .live .dot { --c: var(--c-done); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-done) 20%, transparent); }
       .live.off .dot { --c: var(--c-blocked); box-shadow: none; }
+      .live-state { display: none; }
+      @media (max-width: 480px) {
+        .live-state { display: inline; }
+        .live-detail { display: none; }
+      }
+      @media (max-width: 290px) {
+        .live-state { display: none; }
+      }
 
       /* Tabs */
       nav { display: flex; gap: 14px; border-bottom: 1px solid var(--line); margin: 10px 0; }
@@ -170,7 +204,7 @@
       h2 { font: 600 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
         margin: 16px 0 6px; display: flex; justify-content: space-between; }
       .queue-toolbar { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 9px; }
-      .queue-current-label { display: block; margin: 0 0 4px; font: 600 9.5px var(--mono); color: var(--c-selection); }
+      .current-session h2 { color: var(--c-selection); }
       .queue-source-filter { position: relative; z-index: 2; flex: none; }
       .queue-source-trigger { display: flex; align-items: center; gap: 5px; padding: 5px 7px; white-space: nowrap;
         border: 1px solid var(--line); border-radius: 5px; background: var(--card); color: var(--fg); font-size: 11px; }
@@ -272,10 +306,74 @@
       .alert { border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent);
         border-radius: 6px; padding: 6px 8px; margin-top: 8px; font-size: 11px; }
       .hint { font-size: 10.5px; color: var(--muted); margin-top: 8px; }
+      @media (max-width: 440px) {
+        .kpi:nth-child(n+4) { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+          gap: 2px 4px; padding-block: 5px; }
+        .kpi:nth-child(n+4) .value { font-size: 13px; margin-top: 0; }
+        .me { margin-bottom: 18px; }
+        .legend { gap: 3px 6px; }
+        .wires { opacity: .7; }
+      }
+
+      /* Leave room to scroll the target above the guide on short panels. */
+      body:has(#tour-dialog[open]) { padding-bottom: min(220px, 54vh); }
+      body:has(#tour-dialog[open]) #app > :not(.tour-target, :has(.tour-target)),
+      body:has(#tour-dialog[open]) #overview-queue > :not(.tour-target, :has(.tour-target)) { opacity: .48; }
+      .tour-target { --c-selection: var(--c-tour); outline: 2px solid var(--c-tour); outline-offset: 2px;
+        border-radius: 5px; scroll-margin-top: 12px;
+        box-shadow: 0 0 15px color-mix(in srgb, var(--c-tour) 38%, transparent),
+          inset 0 0 12px color-mix(in srgb, var(--c-tour) 12%, transparent); }
+      .tour-dialog { position: fixed; inset: var(--tour-top, auto) 8px auto; width: min(100% - 16px, 440px);
+        max-height: min(225px, 64vh); margin: 0 auto; padding: 12px; overflow: auto;
+        border: 1px solid var(--c-tour); border-radius: var(--radius);
+        background: linear-gradient(150deg, color-mix(in srgb, var(--c-tour) 14%, var(--card)), var(--card) 70%);
+        color: var(--fg);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--c-tour) 28%, transparent),
+          0 0 18px color-mix(in srgb, var(--c-tour) 34%, transparent),
+          0 5px 20px color-mix(in srgb, var(--bg) 65%, transparent); }
+      .tour-dialog::backdrop { background: transparent; }
+      .tour-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+        gap: 4px 8px; margin: 0 0 6px; }
+      .tour-progress { font: 600 10px var(--mono); color: var(--c-tour); }
+      .tour-languages { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 5px; }
+      .tour-languages button { border-radius: 3px; padding: 2px 5px; color: var(--muted); font-size: 10px; }
+      .tour-languages button:hover { color: var(--fg); }
+      .tour-languages button[aria-pressed='true'] {
+        background: color-mix(in srgb, var(--c-tour) 19%, var(--card)); color: var(--fg); }
+      .tour-dialog h2 { display: block; margin: 0 0 5px; color: var(--fg); font: 700 14px var(--sans);
+        letter-spacing: normal; text-transform: none; }
+      .tour-dialog p { margin: 0 0 10px; font-size: 12.5px; line-height: 1.55; }
+      .tour-buttons { display: flex; justify-content: flex-end; gap: 5px; }
+      .tour-buttons button { border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; white-space: nowrap; }
+      .tour-buttons button:hover { background: var(--hover); }
+      .tour-buttons button:focus-visible, .tour-languages button:focus-visible {
+        outline: 2px solid var(--c-tour); outline-offset: 1px; }
+      .tour-buttons button:disabled { opacity: .45; cursor: default; }
+      .tour-buttons #tour-skip { margin-right: auto; color: var(--muted); }
+      .tour-buttons #tour-next { border-color: var(--c-tour);
+        background: color-mix(in srgb, var(--c-tour) 20%, var(--card)); }
     </style>
   </head>
   <body>
     <div id="app"><p class="muted">Loading…</p></div>
+    <dialog id="tour-dialog" class="tour-dialog" aria-labelledby="tour-title" aria-describedby="tour-text">
+      <div class="tour-heading">
+        <div id="tour-progress" class="tour-progress" aria-live="polite"></div>
+        <div id="tour-languages" class="tour-languages" role="group">
+          <button type="button" lang="en" value="en">English</button>
+          <button type="button" lang="zh-CN" value="zh-CN">简体中文</button>
+        </div>
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        <h2 id="tour-title"></h2>
+        <p id="tour-text"></p>
+      </div>
+      <div class="tour-buttons">
+        <button id="tour-skip" type="button"></button>
+        <button id="tour-back" type="button"></button>
+        <button id="tour-next" type="button" autofocus></button>
+      </div>
+    </dialog>
     <script type="module" src="./app.ts"></script>
   </body>
 </html>
