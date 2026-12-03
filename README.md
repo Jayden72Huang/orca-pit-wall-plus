@@ -1,8 +1,45 @@
 # Pit Wall Plus
 
+**English** · [简体中文](README.zh-CN.md)
+
 An independent fork of [Pit Wall](https://github.com/Juanpe/orca-pit-wall) by Juanpe Catalán, based on upstream v0.4.2 and maintained by [Jayden72Huang](https://github.com/Jayden72Huang).
 
 **Who is waiting on you. Who is working. Every worktree.**
+
+<a name="installation"></a>
+
+## Quick install
+
+Requires **Orca Desktop 1.4.259 or later**. Open a terminal and follow these three steps.
+
+1. **Install Pit Wall Plus.**
+
+   ```sh
+   orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.0
+   ```
+
+2. **Review the permissions.** Orca prints a second install command with an `--approve` fingerprint. If you agree to the access it lists, run that exact command. [See what the plugin uses.](#permissions)
+3. **Open the sidebar panel.**
+
+   ```sh
+   orca plugin open jayden72huang.pit-wall-plus --panel pit-wall-plus
+   ```
+
+[Download the ZIP](https://github.com/Jayden72Huang/orca-pit-wall-plus/archive/refs/tags/v0.5.0.zip) if you prefer a local copy. Extract it, then run `orca plugin install "/path/to/the/extracted/folder"` using the folder that contains `orca-plugin.json`.
+
+To update an existing installation, run `orca plugin update jayden72huang.pit-wall-plus`.
+
+<a name="usage"></a>
+
+## Quick start
+
+1. Open **Overview → What to do now**. Choose **Waiting on you** for permission requests and questions, **To do** for sessions awaiting review or action, or **Working** for running sessions.
+2. Click a session to open its terminal, or click its workspace path to open the workspace.
+3. Use **Filter** to show or hide sessions launched by the CLI, automations, or manually, as well as sessions whose launch source is unknown.
+
+<a name="features"></a>
+
+## 🌟 Features
 
 Run a few coding agents at once and the hard part stops being the code. One
 asked a question ten minutes ago, another needs permission, a third finished
@@ -14,19 +51,6 @@ sessions), each state with its own icon, and tells you what to do next. Built ar
 "one task = one worktree = one session".
 
 Let's get back to work 🙂
-
-<p align="center">
-  <a href="#features">🌟 Features</a> ·
-  <a href="#installation">📲 Installation</a> ·
-  <a href="#usage">🐒 Usage</a> ·
-  <a href="#how-it-works">🔍 How it works</a> ·
-  <a href="#permissions">🔒 Permissions</a> ·
-  <a href="#contributing">❤️ Contributing</a>
-</p>
-
-<a name="features"></a>
-
-## 🌟 Features
 
 - 🚦 **See every session's state:** permission, question, idle, done or working, each with its own icon and color. Only what needs you moves.
 - 🗺 **Org chart:** you → projects → open sessions, with the projects that need you first.
@@ -40,31 +64,9 @@ Let's get back to work 🙂
 - ⚡️ **Live:** refreshes every 5 s and instantly when an agent changes state.
 - 🎨 **Native look:** uses Orca's theme, light and dark.
 
-<a name="installation"></a>
+<a name="panel-guide"></a>
 
-## 📲 Installation
-
-Needs **Orca 1.4.259** or later.
-
-```sh
-orca plugin install Jayden72Huang/orca-pit-wall-plus@v0.5.0
-```
-
-Orca shows what the plugin can do and asks you to re-run the command with
-`--approve <fingerprint>`. [What it asks for and why →](#permissions)
-
-Then open the panel:
-
-```sh
-orca plugin open jayden72huang.pit-wall-plus --panel pit-wall-plus
-```
-
-Releases follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html);
-Omit the tag to install the newest release. Update with `orca plugin update jayden72huang.pit-wall-plus`.
-
-<a name="usage"></a>
-
-## 🐒 Usage
+## Panel guide
 
 There are four tabs:
 
