@@ -1,9 +1,10 @@
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 
-// Keep the test away from the real `orca` CLI: enrichment fails and the API data still shows.
-;(globalThis as unknown as { process: { env: Record<string, string> } }).process.env.PIT_WALL_ORCA_BIN =
-  '/nonexistent/orca'
+// Use only the mocked Orca API, with no CLI or desktop reminders from the test machine.
+const env = (globalThis as unknown as { process: { env: Record<string, string> } }).process.env
+env.PIT_WALL_ORCA_BIN = '/nonexistent/orca'
+env.PIT_WALL_INTERVENTIONS_DIR = ''
 
 const workspaces = {
   workspaces: [

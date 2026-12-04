@@ -1,8 +1,33 @@
 import { assert, test } from 'orca/testing'
 import { sampleSnapshot } from './fixtures'
-import { buildView, groupPrs, groupWorktrees, pruneSeen, seenKey } from './view'
+import { buildView, groupPrs, groupWorktrees, pruneSeen, queueAfterRefresh, seenKey } from './view'
 
 const NOW = 2_000_000_000_000
+
+test('the newest completed session is first in To do and intervention stays in its own queue', () => {
+  const snap = sampleSnapshot(NOW)
+  const [pending, done] = snap.waiting
+  const recent = { ...done, key: 'recent', since: done.since + 1000 }
+  const view = buildView({ ...snap, waiting: [pending, done, recent] }, {})
+  assert.deepEqual(view.toReview.map((row) => row.key), ['recent', done.key])
+  assert.deepEqual(view.needsYou.map((row) => row.key), [pending.key])
+})
+
+test('new session prompts select Waiting on you while bot prompts stay in Bots', () => {
+  const snap = sampleSnapshot(NOW)
+  const [pending, done] = snap.waiting
+  const botPrompt = { ...pending, key: 'bot-prompt', botName: 'Content bot' }
+  const botOnly = { ...snap, waiting: [done, botPrompt] }
+  const combined = { ...snap, waiting: [...botOnly.waiting, pending] }
+  assert.equal(queueAfterRefresh('todo', null, botOnly), 'todo')
+  assert.equal(queueAfterRefresh('todo', botOnly, combined), 'needs-you')
+  assert.equal(queueAfterRefresh('working', combined, combined), 'working')
+  assert.equal(queueAfterRefresh('needs-you', combined, botOnly), 'todo')
+  const resumed = { ...botOnly, working: [...botOnly.working, { ...pending, state: 'working' as const, since: NOW }] }
+  assert.equal(queueAfterRefresh('needs-you', combined, resumed), 'working')
+  assert.deepEqual(buildView(combined, {}).bots.needsYou.map((row) => row.key), ['bot-prompt'])
+  assert.deepEqual(buildView(combined, {}).needsYou.map((row) => row.key), [pending.key])
+})
 
 test('groups open sessions by project, the ones that need you first', () => {
   const view = buildView(sampleSnapshot(NOW), {})
