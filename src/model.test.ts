@@ -1,7 +1,68 @@
 import { assert, test } from 'orca/testing'
+import { addInterventions, botInterventions } from './interventions'
 import { buildSnapshot, flatten, type ApiWorkspace, type CliWorktree } from './model'
 
 const NOW = 1_000_000_000
+
+test('explicit intervention on a finished session and pending bot items are both actionable', () => {
+  const worktreeId = 'folder:design'
+  const workspace: ApiWorkspace = {
+    id: worktreeId, kind: 'folder', name: 'Design', branch: null, agents: []
+  }
+  const snap = buildSnapshot([workspace], null, NOW)
+  const worktrees: CliWorktree[] = [{
+    worktreeId, displayName: workspace.name,
+    agents: [
+      { orcaSessionId: 'design-chat', state: 'done', lastAssistantMessage: 'Please approve the layout.\n\n【状态：介入】' },
+      { orcaSessionId: 'done-chat', state: 'done', lastAssistantMessage: 'Finished.\n\n【状态：检查】' },
+      { orcaSessionId: 'working-chat', state: 'working', lastAssistantMessage: 'Previous reply.\n【状态：介入】' }
+    ]
+  }]
+  const botItems = botInterventions({
+    botId: 'bot', botName: 'Content bot',
+    items: [
+      { uid: 'question', status: 'needs_you', title: 'Review draft', updatedAt: NOW,
+        chat: { id: 'home' }, question: { gist: 'Choose which draft to publish.' } },
+      { uid: 'closed', status: 'done', title: 'Answered', updatedAt: NOW, chat: { id: 'home' } }
+    ]
+  })
+  const annotated = addInterventions(snap, worktrees, botItems)
+  const session = annotated.waiting.find((row) => row.sessionId === 'design-chat')
+  const bot = annotated.waiting.find((row) => row.botName === 'Content bot')
+  assert.equal(annotated.waiting.length, 2)
+  assert.equal(session?.state, 'waiting')
+  assert.deepEqual(bot?.botChat, { botId: 'bot', chatId: 'home' })
+})
+
+test('an intervention appears in Waiting on you with a structured session target', () => {
+  const worktreeId = 'folder:bot'
+  const sessionId = 'grok-chat'
+  const workspace: ApiWorkspace = {
+    id: worktreeId, kind: 'folder', name: 'Content bot', branch: null, agents: []
+  }
+  const snapshot = buildSnapshot([workspace], null, NOW)
+  const worktrees: CliWorktree[] = [{
+    worktreeId,
+    displayName: workspace.name,
+    agents: [{ address: 'orca_session_id:grok-chat', orcaSessionId: sessionId, state: 'working' }]
+  }]
+  const withNotice = addInterventions(snapshot, worktrees, [{
+    id: 'notice', title: 'Review draft', body: 'Open the draft', state: 'waiting',
+    worktreeId, sessionId, since: NOW
+  }])
+  assert.equal(withNotice.waiting.length, 1)
+  assert.equal(withNotice.waiting[0].workspace, workspace.name)
+  assert.equal(withNotice.waiting[0].sessionId, sessionId)
+  assert.deepEqual(withNotice, JSON.parse(JSON.stringify(withNotice)))
+  assert.equal(addInterventions(snapshot, worktrees, []).waiting.length, 0)
+
+  const chat = worktrees[0].agents![0]
+  chat.state = 'blocked'
+  const native = addInterventions(snapshot, worktrees, [])
+  assert.equal(native.waiting[0].state, 'blocked')
+  assert.equal(native.waiting[0].sessionId, sessionId)
+  assert.deepEqual(native, JSON.parse(JSON.stringify(native)))
+})
 
 const api: ApiWorkspace[] = [
   {

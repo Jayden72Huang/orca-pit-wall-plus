@@ -4,6 +4,10 @@
 // when the person clicks a row.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { execFile } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { homedir, platform } from 'node:os'
+import { join } from 'node:path'
+import { addInterventions, botInterventions, readInterventions, type BotItemPage } from './interventions'
 import { buildSnapshot, type ApiWorkspace, type CliWorktree } from './model'
 import { createOriginLookup } from './origins'
 import { readSessionSelection, watchSelectionWrites } from './selection'
@@ -19,28 +23,51 @@ function cliCandidates(): string[] {
 const CLI_TIMEOUT_MS = 8000
 /** The panel refreshes every few seconds; the CLI answer is reused within this window. */
 const CLI_CACHE_MS = 4000
+const BOT_CACHE_MS = 10000
 const AGENT_CALLS_IN_PARALLEL = 6
+const require = createRequire(import.meta.url)
 
 type CliResult = { worktrees: CliWorktree[] | null; error: string | null }
 
-function runCli(bin: string): Promise<CliWorktree[]> {
+function runCli<T>(bin: string, args: string[]): Promise<T> {
   return new Promise((resolve, reject) => {
     execFile(
       bin,
-      ['worktree', 'ps', '--json'],
+      [...args, '--json'],
       { timeout: CLI_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024 },
       (error, stdout) => {
         if (error) return reject(error)
         try {
           const parsed = JSON.parse(stdout)
-          if (!parsed?.ok) return reject(new Error(parsed?.error?.message ?? 'orca worktree ps failed'))
-          resolve(parsed.result?.worktrees ?? [])
+          if (!parsed?.ok) return reject(new Error(parsed?.error?.message ?? 'Orca CLI failed'))
+          resolve(parsed.result as T)
         } catch (e) {
           reject(e)
         }
       }
     )
   })
+}
+
+async function revealSession(workspaceId: string, sessionId?: string, paneKey?: string): Promise<boolean> {
+  if (platform() !== 'darwin' || (!sessionId && !paneKey)) return false
+  try {
+    // The plugin API focuses terminals. Structured chats use the bundled desktop runtime.
+    const runtime = '/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/cli/runtime'
+    const { readMetadata } = require(join(runtime, 'profile/metadata.js'))
+    const { sendRequest } = require(join(runtime, 'connection/transport.js'))
+    const metadata = readMetadata(join(homedir(), 'Library/Application Support/Orca'))
+    if (sessionId) {
+      const response = await sendRequest(metadata, 'agentSession.reveal', { sessionId }, 4000)
+      if (response.ok && response.result?.ok) return true
+    }
+    const [tabId, leafId] = paneKey?.split(':') ?? []
+    if (!workspaceId || !tabId || !leafId) return false
+    const response = await sendRequest(metadata, 'terminal.reveal', { worktreeId: workspaceId, tabId, leafId }, 4000)
+    return response.ok && response.result?.reveal?.navigated === true
+  } catch {
+    return false
+  }
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -60,6 +87,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const addOrigins = createOriginLookup()
   let cliCache: { at: number; result: CliResult } | null = null
   let cliInFlight: Promise<CliResult> | null = null
+  let botCache: { at: number; rows: ReturnType<typeof botInterventions> } | undefined
+  let botInFlight: Promise<ReturnType<typeof botInterventions>> | undefined
   let selectionInFlight: Promise<SessionSelection | null> | null = null
   let lastSelection: SessionSelection | null = null
   let selectionWatch: (() => void) | null = null
@@ -72,7 +101,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     let lastError = 'orca not found'
     for (const bin of workingBin ? [workingBin] : cliCandidates()) {
       try {
-        const worktrees = await runCli(bin)
+        const { worktrees = [] } = await runCli<{ worktrees?: CliWorktree[] }>(bin, ['worktree', 'ps'])
         workingBin = bin
         await addOrigins(bin, worktrees).catch(() => {})
         return { worktrees, error: null }
@@ -91,6 +120,35 @@ export default function activate(orca: OrcaWorkerApi): void {
     const result = await cliInFlight
     cliCache = { at: Date.now(), result }
     return result
+  }
+
+  async function readBotItems(bin: string): Promise<ReturnType<typeof botInterventions>> {
+    const { bots } = await runCli<{ bots: { id: string }[] }>(bin, ['bot', 'list'])
+    const rows = await mapLimit(bots, 4, async ({ id }) => {
+      const items: ReturnType<typeof botInterventions> = []
+      const args = ['bot', 'item', 'list', '--bot', id, '--status', 'needs_you', '--limit', '100']
+      let cursor: string | undefined
+      do {
+        const page: BotItemPage = await runCli(bin, cursor ? [...args, '--cursor', cursor] : args)
+        items.push(...botInterventions(page))
+        cursor = page.nextCursor
+      } while (cursor)
+      return items
+    })
+    return rows.flat()
+  }
+
+  async function botItems(): Promise<ReturnType<typeof botInterventions>> {
+    if (!workingBin || (botCache && Date.now() - botCache.at < BOT_CACHE_MS)) return botCache?.rows ?? []
+    botInFlight ??= readBotItems(workingBin).then((rows) => {
+      botCache = { at: Date.now(), rows }
+      return rows
+    }).catch((error: unknown) => {
+      orca.log('Orca bot item list failed: ' + String(error))
+      botCache = { at: Date.now(), rows: botCache?.rows ?? [] }
+      return botCache.rows
+    }).finally(() => { botInFlight = undefined })
+    return botInFlight
   }
 
   async function workspaces(): Promise<ApiWorkspace[]> {
@@ -112,8 +170,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   orca.panels.handle('snapshot', async (): Promise<Snapshot> => {
-    const [ws, enrichment] = await Promise.all([workspaces(), cli()])
-    return buildSnapshot(ws, enrichment.worktrees, Date.now(), enrichment.error)
+    const now = Date.now()
+    const enrichmentRead = cli()
+    const [ws, enrichment, interventions, botRows] = await Promise.all([
+      workspaces(), enrichmentRead, readInterventions(now, process.env.PIT_WALL_INTERVENTIONS_DIR), enrichmentRead.then(botItems)
+    ])
+    return addInterventions(buildSnapshot(ws, enrichment.worktrees, now, enrichment.error),
+      enrichment.worktrees ?? [], [...interventions, ...botRows])
   })
 
   async function readAndPublishSelection(): Promise<SessionSelection | null> {
@@ -154,7 +217,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     return readAndPublishSelection()
   })
 
-  orca.panels.handle('open', async ({ workspaceId, terminalId }) => {
+  orca.panels.handle('open', async ({ workspaceId, terminalId, sessionId, paneKey, botChat }) => {
+    if (botChat) {
+      await runCli(workingBin ?? cliCandidates()[0],
+        ['bot', 'chats', 'open', botChat.chatId, '--bot', botChat.botId, '--focus'])
+      return { ok: true }
+    }
     if (terminalId) {
       try {
         const { focused } = await orca.host.call('terminal.focus', { terminalId })
@@ -163,6 +231,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         orca.log(`terminal.focus failed, opening the workspace: ${String(e)}`)
       }
     }
+    if (await revealSession(workspaceId, sessionId, paneKey)) return { ok: true }
+    if (!workspaceId) return { ok: false }
     await orca.host.call('workspace.open', { workspaceId })
     return { ok: true }
   })

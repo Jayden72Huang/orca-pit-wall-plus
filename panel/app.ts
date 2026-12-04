@@ -2,7 +2,7 @@
 // who is waiting on you, and every worktree. It reads everything from the plugin's worker.
 import '../src/protocol'
 import type { FrameEvents } from 'orca/frame'
-import type { AgentRow, PrInfo, RowState, SessionOrigin, SessionSelection, Snapshot, WorktreeRow } from '../src/protocol'
+import type { AgentRow, BotChat, PrInfo, RowState, SessionOrigin, SessionSelection, Snapshot, WorktreeRow } from '../src/protocol'
 import { short } from '../src/time'
 import { providerName } from './provider-name'
 import {
@@ -10,9 +10,12 @@ import {
   canBeSeen,
   groupWorktrees,
   pruneSeen,
+  queueAfterRefresh,
   seenKey,
   type ProjectWorktrees,
   type PrRow,
+  type QueueFilter,
+  type Queues,
   type Seen,
   type View
 } from '../src/view'
@@ -28,9 +31,8 @@ const PROJECT_MAP_KEY = 'project-map-expanded'
 const GITHUB_REPOSITORY = 'https://github.com/Jayden72Huang/orca-pit-wall-plus'
 /** Longest animation period in index.html; every other period divides it. */
 const ANIM_MS = 3200
-type Tab = 'overview' | 'sessions' | 'worktrees' | 'prs'
-type QueueFilter = 'todo' | 'needs-you' | 'working'
-const QUEUE_FILTERS: QueueFilter[] = ['todo', 'needs-you', 'working']
+type Tab = 'overview' | 'sessions' | 'worktrees' | 'prs' | 'bots'
+const QUEUE_FILTERS: QueueFilter[] = ['needs-you', 'todo', 'working']
 const SESSION_ORIGINS = ['cli', 'automation', 'manual', 'unknown'] as const
 type OriginFilter = typeof SESSION_ORIGINS[number]
 
@@ -63,18 +65,19 @@ const tourSteps = [
   {
     target: '.queue-tabs',
     title: () => localized('Check the right queue', '按状态查看会话'),
-    text: () => localized('Use To do to review new results and pending items, Waiting on you for approvals and questions, and Working to see what is still running.', 'To do 查看待处理或验收的会话，Waiting on you 查看等你授权或回答的会话，Working 查看还在运行的任务。')
+    text: () => localized('Waiting on you opens first when a session needs a response. To do shows recent results to review, and Working shows active sessions.', '有会话等你处理时会先打开 Waiting on you。To do 查看最近完成的结果，Working 查看还在运行的任务。')
   },
   {
     target: '#queue-source-trigger',
+    fallback: '.queue-tabs',
     title: () => localized('Filter by how a session started', '按创建来源筛选'),
-    text: () => localized('Show or hide sessions created by the CLI, automations, or the desktop UI. Unknown means Orca could not verify the source. Filtering only changes what this queue shows.', '筛选可显示或隐藏 CLI、自动化、手动创建及来源未知的会话。筛选只改变列表显示。')
+    text: () => localized('Filter To do and Working by session source. All requests that need a response stay visible in Waiting on you.', 'To do 和 Working 可按会话来源筛选。所有需要你处理的会话都会显示在 Waiting on you。')
   },
   {
     target: '.current-session, #queue-results .item',
     fallback: '#queue-heading',
     title: () => localized('Find the session you are viewing', '找到你正在看的会话'),
-    text: () => localized('On macOS, Current Session follows the active Orca terminal above the queue. A card title opens its terminal, and its folder path opens the workspace. The timestamp and source are on the right.', '在 macOS 上，列表上方的 Current Session 会跟随你当前打开的 Orca 终端。点击卡片标题可回到终端，点击文件夹路径可打开工作区。右侧显示时间和来源。')
+    text: () => localized('On macOS, Current Session follows the active Orca terminal. A card title opens its session, and its folder path opens the workspace. The timestamp and source are on the right.', '在 macOS 上，Current Session 会跟随你当前打开的 Orca 终端。卡片标题会打开会话，文件夹路径会打开工作区。右侧显示时间和来源。')
   },
   {
     target: '#chart-toggle',
@@ -95,6 +98,7 @@ let snap: Snapshot | null = null
 let seen: Seen = {}
 let tab: Tab = 'overview'
 let queueFilter: QueueFilter = 'todo'
+let newestFirst = true
 let chartExpanded = true
 let chartExpandedByDefault = true
 let chartPreferenceSave = Promise.resolve()
@@ -123,7 +127,9 @@ async function refresh(): Promise<void> {
   if (inFlight) return
   inFlight = true
   try {
-    snap = await orca.plugin.request('snapshot', undefined, { timeoutMs: 20000 })
+    const next = await orca.plugin.request('snapshot', undefined, { timeoutMs: 20000 })
+    queueFilter = queueAfterRefresh(queueFilter, snap, next)
+    snap = next
     lastOk = Date.now()
     error = null
     const pruned = pruneSeen(snap, seen)
@@ -194,11 +200,12 @@ function openRow(row: AgentRow): void {
   if (canBeSeen(row) && !seen[seenKey(row)]) {
     void saveSeen({ ...seen, [seenKey(row)]: true }).then(render)
   }
-  open(row.workspaceId, row.terminalId)
+  open(row.workspaceId, row.terminalId, row.sessionId, row.paneKey, row.botChat)
 }
 
-function open(workspaceId: string, terminalId?: string | null): void {
-  const input = terminalId ? { workspaceId, terminalId } : { workspaceId }
+function open(workspaceId: string, terminalId?: string | null, sessionId?: string, paneKey?: string, botChat?: BotChat): void {
+  const input = { workspaceId, ...(terminalId ? { terminalId } : {}),
+    ...(sessionId ? { sessionId } : {}), ...(paneKey ? { paneKey } : {}), ...(botChat ? { botChat } : {}) }
   orca.plugin.request('open', input).catch((e: unknown) => {
     error = `Could not open: ${e instanceof Error ? e.message : String(e)}`
     render()
@@ -324,6 +331,12 @@ const FOLDER_OPEN =
   '<svg class="workspace-folder" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12.5V4.3c0-.7.5-1.2 1.2-1.2h3l1.3 1.4h4.2c.7 0 1.2.5 1.2 1.2v.8M2 12.5l2.1-5.2c.1-.4.5-.8 1-.8H14c.4 0 .7.4.5.8l-1.7 4.4c-.2.5-.7.8-1.2.8H2Z"/></svg>'
 
 function workspaceLink(a: AgentRow, label: string, className: string, icons = ''): string {
+  if (a.botChat) {
+    const action = esc(`Open bot chat: ${a.workspace}`)
+    return `<button class="workspace-link ${className}" data-row="${rowId(a)}" title="${action}" aria-label="${action}">
+      ${icons}<span class="trunc">${esc(label)}</span>
+    </button>`
+  }
   const action = esc(`Open workspace: ${a.workspace}`)
   return `<button class="workspace-link ${className}" data-ws="${esc(a.workspaceId)}" title="${action}" aria-label="${action}">
     ${icons}<span class="trunc">${esc(label)}</span>
@@ -438,7 +451,7 @@ function list(title: string, items: AgentRow[], empty: string): string {
   return `<h2><span>${title}</span><span>${items.length}</span></h2>${sessionRows(items, empty)}`
 }
 
-function seenList(view: View): string {
+function seenList(view: Queues): string {
   if (!view.looked.length) return ''
   return `<details><summary><h2><span>Opened, already seen</span><span>${view.looked.length}</span></h2></summary>
     ${view.looked.map((a) => item(a, true)).join('')}</details>`
@@ -489,7 +502,7 @@ function worktree(w: WorktreeRow): string {
 
 // ---------- views ----------
 
-const NO_INTERVENTION = 'No permission requests or questions.'
+const NO_INTERVENTION = 'No sessions need your attention.'
 const NO_WORKING = 'No active agents.'
 
 function queueSourceFilter(): string {
@@ -509,18 +522,31 @@ function queueSourceFilter(): string {
   </details>`
 }
 
+function todoItems(view: Queues): AgentRow[] {
+  return newestFirst ? view.toReview : [...view.toReview].reverse()
+}
+
+function todoSort(): string {
+  const action = newestFirst ? 'Sort To do oldest first' : 'Sort To do newest first'
+  const arrow = newestFirst ? 'M11 3v9m-2.5-2.5 2.5 2.5 2.5-2.5' : 'M11 12V3m-2.5 2.5L11 3l2.5 2.5'
+  return `<button type="button" id="queue-sort" class="queue-source-trigger" title="${action}" aria-label="${action}" data-queue-sort data-source-focus>
+    <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h5M2 8h4M2 12h2 ${arrow}"/></svg>
+  </button>`
+}
+
 function overviewQueue(view: View): string {
   const queues: Record<QueueFilter, { label: string; items: AgentRow[]; empty: string }> = {
-    todo: { label: 'To do', items: view.fresh, empty: 'Nothing new to check.' },
     'needs-you': { label: 'Waiting on you', items: view.needsYou, empty: NO_INTERVENTION },
+    todo: { label: 'To do', items: todoItems(view), empty: 'Nothing new to check.' },
     working: { label: 'Working', items: view.working, empty: NO_WORKING }
   }
   const current = queues[queueFilter]
-  const visible = (items: AgentRow[]): AgentRow[] => items.filter((row) => !hiddenOrigins.has(row.origin ?? 'unknown'))
-  const matching = visible(current.items)
+  const visible = (id: QueueFilter): AgentRow[] => id === 'needs-you' ? queues[id].items :
+    queues[id].items.filter((row) => !hiddenOrigins.has(row.origin ?? 'unknown'))
+  const matching = visible(queueFilter)
   const preview = queueFilter === 'todo' && !hiddenOrigins.size
   const displayed = preview ? matching.slice(0, 6) : matching
-  const empty = hiddenOrigins.size === SESSION_ORIGINS.length
+  const empty = queueFilter !== 'needs-you' && hiddenOrigins.size === SESSION_ORIGINS.length
     ? 'No sources selected.'
     : current.items.length ? 'No sessions match the selected sources.' : current.empty
   return `<section id="overview-queue" aria-labelledby="queue-heading">
@@ -530,10 +556,10 @@ function overviewQueue(view: View): string {
         ${QUEUE_FILTERS.map((id) => {
           const selected = id === queueFilter
           return `<button id="queue-${id}" role="tab" data-queue-filter="${id}" data-queue-tone="${id}" aria-controls="queue-results"
-            aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${queues[id].label}<span class="n">${visible(queues[id].items).length}</span></button>`
+            aria-selected="${selected}" tabindex="${selected ? 0 : -1}">${queues[id].label}<span class="n">${visible(id).length}</span></button>`
         }).join('')}
       </nav>
-      ${queueSourceFilter()}
+      ${queueFilter === 'needs-you' ? '' : `<div class="queue-tools">${queueFilter === 'todo' ? todoSort() : ''}${queueSourceFilter()}</div>`}
     </div>
     <div id="queue-results" role="tabpanel" data-queue-tone="${queueFilter}" aria-labelledby="queue-${queueFilter}" tabindex="0">
       ${sessionRows(displayed, empty, true)}
@@ -551,8 +577,8 @@ function overview(view: View, active: AgentRow | undefined): string {
   return `
     <div class="kpis">
       ${kpi('Waiting on you', view.needsYou.length, 'var(--c-waiting)', 'needs-you', attentionBreakdown(view.needsYou))}
+      ${kpi('To do', view.toReview.length, 'var(--c-done)', 'todo')}
       ${kpi('Working', k.working, 'var(--c-working)', 'working')}
-      ${kpi('Idle', k.idle, 'var(--c-idle)')}
       ${kpi('Sessions', k.sessions, 'var(--c-done)')}
       ${kpi('Projects', k.projects, 'var(--c-done)')}
       ${kpi('Worktrees', k.worktrees, 'var(--muted)')}
@@ -579,11 +605,11 @@ function overview(view: View, active: AgentRow | undefined): string {
     ${overviewQueue(view)}`
 }
 
-function sessions(view: View): string {
+function sessions(view: Queues): string {
   return `
     ${list('Waiting on you', view.needsYou, NO_INTERVENTION)}
-    ${view.toReview.length ? list('Done or idle', view.toReview, '') : ''}
-    ${list('Working now', view.working, NO_WORKING)}
+    ${view.toReview.length ? list('To do', todoItems(view), '') : ''}
+    ${list('Working', view.working, NO_WORKING)}
     ${seenList(view)}`
 }
 
@@ -685,7 +711,7 @@ function header(): string {
 function tabs(view: View): string {
   const t = (id: Tab, label: string, n?: number) =>
     `<button role="tab" data-tab="${id}" aria-selected="${tab === id}">${label}${n !== undefined ? `<span class="n">${n}</span>` : ''}</button>`
-  return `<nav id="panel-tabs" role="tablist">${t('overview', 'Overview')}${t('sessions', 'Sessions', view.kpis.sessions)}${t('worktrees', 'Worktrees', view.kpis.worktrees)}${t('prs', 'PRs', view.prs.active)}</nav>`
+  return `<nav id="panel-tabs" role="tablist">${t('overview', 'Overview')}${t('sessions', 'Sessions', view.kpis.sessions)}${t('worktrees', 'Worktrees', view.kpis.worktrees)}${t('prs', 'PRs', view.prs.active)}${t('bots', 'Bots', view.bots.needsYou.length)}</nav>`
 }
 
 async function loadPanelPreferences(): Promise<void> {
@@ -840,7 +866,7 @@ function draw(): void {
     return
   }
   const view = buildView(snap, seen)
-  const active = [...snap.waiting, ...snap.working].find(isSelectedSession)
+  const active = [...snap.waiting, ...snap.working].find((row) => !row.botName && !row.botChat && isSelectedSession(row))
   here = active?.workspaceId ?? focusedWorkspace(snap, focus)
   const alerts = [
     error ? `<div class="alert" style="--c:var(--c-blocked)">${esc(error)}</div>` : '',
@@ -855,7 +881,9 @@ function draw(): void {
         ? sessions(view)
         : tab === 'worktrees'
           ? worktrees(snap)
-          : prs(view)
+          : tab === 'prs'
+            ? prs(view)
+            : sessions(view.bots)
   // Keep the reader where they were across the 5 s redraws.
   const y = window.scrollY
   const openDetails = !!app.querySelector('details[open]:not(.queue-source-filter, .header-settings)')
@@ -941,6 +969,11 @@ function selectQueue(filter: QueueFilter, jump = false): void {
 
 app.addEventListener('click', (event) => {
   const clicked = event.target as HTMLElement
+  if (clicked.closest('[data-queue-sort]')) {
+    newestFirst = !newestFirst
+    render()
+    return
+  }
   if (clicked.closest('#tour-trigger')) {
     startTour()
     return
@@ -974,6 +1007,7 @@ app.addEventListener('click', (event) => {
     selectQueue(nextQueue as QueueFilter, !!target.dataset.queueJump)
   } else if (target.dataset.tab) {
     tab = target.dataset.tab as Tab
+    if (tab === 'overview' && snap) queueFilter = queueAfterRefresh(queueFilter, null, snap)
     window.scrollTo(0, 0)
     render()
   } else if (target.dataset.row) {

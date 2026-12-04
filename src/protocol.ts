@@ -8,6 +8,7 @@ export type AgentState = 'working' | 'blocked' | 'waiting' | 'done'
 export type RowState = AgentState | 'idle'
 export type SessionOrigin = 'automation' | 'cli' | 'manual'
 export type SessionSelection = { workspaceId: string; paneKey: string | null }
+export type BotChat = { botId: string; chatId: string }
 
 /** One agent session, ready to draw. */
 export type AgentRow = {
@@ -26,6 +27,9 @@ export type AgentRow = {
   activity: string | null
   /** Terminal to focus on click; null when Orca no longer has one. */
   terminalId: string | null
+  sessionId?: string
+  botChat?: BotChat
+  botName?: string
   paneKey?: string
   origin?: SessionOrigin
 }
@@ -73,7 +77,7 @@ declare module 'orca' {
     selection: { output: SessionSelection | null }
     /** Shows a terminal (when given and still open) or else the workspace. */
     open: {
-      input: { workspaceId: string; terminalId?: string | null }
+      input: { workspaceId: string; terminalId?: string | null; sessionId?: string; paneKey?: string; botChat?: BotChat }
       output: { ok: boolean }
     }
   }

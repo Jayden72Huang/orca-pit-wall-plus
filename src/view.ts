@@ -5,12 +5,23 @@ import type { AgentRow, RowState, Snapshot, WorktreeRow } from './protocol'
 export type Seen = Record<string, true>
 
 /** Changes when the agent changes state, so a seen session that moves again is new again. */
-export const seenKey = (a: AgentRow): string => `${a.terminalId}|${a.state}|${a.since}`
+export const seenKey = (a: AgentRow): string => `${a.terminalId ?? a.sessionId ?? a.key}|${a.state}|${a.since}`
 
 /** Only finished or idle sessions can be put aside; a question or a permission still waits. */
 export const canBeSeen = (a: AgentRow): boolean => a.state === 'done' || a.state === 'idle'
 
 const needsIntervention = (a: AgentRow): boolean => a.state === 'blocked' || a.state === 'waiting'
+const belongsToBot = (a: AgentRow): boolean => !!(a.botName || a.botChat)
+const needsMainQueue = (a: AgentRow): boolean => !belongsToBot(a) && needsIntervention(a)
+
+export type QueueFilter = 'needs-you' | 'todo' | 'working'
+
+export function queueAfterRefresh(current: QueueFilter, previous: Snapshot | null, next: Snapshot): QueueFilter {
+  const pending = next.waiting.filter(needsMainQueue)
+  if (!pending.length) return current === 'needs-you' ? 'todo' : current
+  const known = new Set(previous?.waiting.filter(needsMainQueue).map((row) => row.key))
+  return pending.some((row) => !known.has(row.key)) ? 'needs-you' : current
+}
 
 /** Most urgent first within a project: permission, question, idle, done, working. */
 const URGENCY: Record<RowState, number> = { blocked: 0, waiting: 1, idle: 2, done: 3, working: 4 }
@@ -24,12 +35,16 @@ export type Office = {
   seen: number
 }
 
-export type View = {
+export type Queues = {
   fresh: AgentRow[]
   needsYou: AgentRow[]
   toReview: AgentRow[]
   looked: AgentRow[]
   working: AgentRow[]
+}
+
+export type View = Queues & {
+  bots: Queues
   offices: Office[]
   prs: PrSections
   kpis: { fresh: number; working: number; idle: number; sessions: number; projects: number; worktrees: number }
@@ -37,13 +52,17 @@ export type View = {
 
 export function buildView(snap: Snapshot, seen: Seen): View {
   const isSeen = (a: AgentRow) => canBeSeen(a) && seen[seenKey(a)] === true
-  const fresh = snap.waiting.filter((a) => !isSeen(a))
-  const needsYou = fresh.filter(needsIntervention)
-  const toReview = fresh.filter(canBeSeen)
-  const looked = snap.waiting.filter(isSeen)
+  const queues = (waiting: AgentRow[], working: AgentRow[]): Queues => {
+    const fresh = waiting.filter((a) => !isSeen(a))
+    return { fresh, working, needsYou: fresh.filter(needsIntervention), looked: waiting.filter(isSeen),
+      toReview: fresh.filter(canBeSeen).sort((a, b) => b.since - a.since) }
+  }
+  const waiting = snap.waiting.filter((a) => !belongsToBot(a))
+  const main = queues(waiting, snap.working.filter((a) => !belongsToBot(a)))
+  const bots = queues(snap.waiting.filter(belongsToBot), snap.working.filter(belongsToBot))
 
   const byProject = new Map<string, Office>()
-  for (const a of [...snap.waiting, ...snap.working]) {
+  for (const a of [...waiting, ...main.working]) {
     let office = byProject.get(a.project)
     if (!office) {
       office = { project: a.project, sessions: [], fresh: 0, needsYou: 0, working: 0, seen: 0 }
@@ -76,18 +95,15 @@ export function buildView(snap: Snapshot, seen: Seen): View {
   )
 
   return {
-    fresh,
-    needsYou,
-    toReview,
-    looked,
-    working: snap.working,
+    ...main,
+    bots,
     offices,
     prs: groupPrs(snap.worktrees),
     kpis: {
-      fresh: fresh.length,
-      working: snap.working.length,
-      idle: snap.waiting.filter((a) => a.state === 'idle').length,
-      sessions: snap.waiting.length + snap.working.length,
+      fresh: main.fresh.length,
+      working: main.working.length,
+      idle: waiting.filter((a) => a.state === 'idle').length,
+      sessions: waiting.length + main.working.length,
       projects: offices.length,
       worktrees: snap.worktrees.length
     }

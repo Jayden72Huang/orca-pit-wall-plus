@@ -29,6 +29,7 @@ export type CliWorktree = {
   worktreeId: string
   hostId?: string
   displayName?: string
+  bot?: string | null
   identity?: { key?: string } | null
   linkedPR?: {
     number: number
@@ -222,6 +223,7 @@ export function buildSnapshot(
       const stale = agent.state === 'working' && !!cw && match?.state !== 'working'
       const exactMatch = (agent.terminalId && agent.terminalId === match?.address) || sameAgentSession(agent, match)
       const agentKind = agent.agent || (exactMatch ? match?.agentType : undefined)
+      const sessionId = (agent.sessionId ?? (exactMatch ? match?.orcaSessionId : undefined))?.replace(/^orca_session_id:/, '')
       const row: AgentRow = {
         key: `${ws.id}|${ws.name}|${terminalId}|${index}`,
         state: settled ? settled.state : stale ? 'idle' : agent.state,
@@ -233,6 +235,8 @@ export function buildSnapshot(
         lastMessage: flatten(match?.lastAssistantMessage),
         activity: agent.state === 'working' && !stale && !settled ? activityOf(match) : null,
         terminalId,
+        ...(sessionId ? { sessionId } : {}),
+        ...(cw?.bot ? { botName: cw.bot } : {}),
         ...(agentKind ? { agent: agentKind } : {}),
         ...(exactMatch && match?.paneKey ? { paneKey: match.paneKey } : {}),
         ...(exactMatch && match?.origin ? { origin: match.origin } : {})

@@ -96,10 +96,12 @@
       nav button { padding: 6px 0; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 11.5px; }
       nav button[aria-selected='true'] { color: var(--fg); border-color: var(--c-done); }
       nav .n { font: 10px var(--mono); margin-left: 4px; }
+      #panel-tabs { flex-wrap: wrap; row-gap: 2px; }
       [data-queue-tone='todo'] { --queue-accent: var(--c-done); }
       [data-queue-tone='needs-you'] { --queue-accent: var(--c-waiting); }
       [data-queue-tone='working'] { --queue-accent: var(--c-working); }
       .queue-tabs { flex: 1; flex-wrap: wrap; gap: 6px; border: 0; margin: 0; min-width: 0; }
+      .queue-tools { flex: none; display: flex; align-items: center; gap: 6px; }
       .queue-tabs button { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line);
         border-radius: 6px; padding: 5px 7px; margin: 0; background: var(--card); white-space: nowrap; }
       .queue-tabs button::before { content: ''; width: 5px; height: 5px; border-radius: 50%;

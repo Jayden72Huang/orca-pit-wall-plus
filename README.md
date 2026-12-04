@@ -33,9 +33,9 @@ To update an existing installation, run `orca plugin update jayden72huang.pit-wa
 
 ## Quick start
 
-1. Open **Overview → What to do now**. Choose **Waiting on you** for permission requests and questions, **To do** for sessions awaiting review or action, or **Working** for running sessions.
-2. Click a session to open its terminal, or click its workspace path to open the workspace.
-3. Use **Filter** to show or hide sessions launched by the CLI, automations, or manually, as well as sessions whose launch source is unknown.
+1. Open **Overview → What to do now**, below the project map. **Waiting on you** opens first when a session needs a response, **To do** shows completed results newest first, and **Working** shows active sessions.
+2. Click a session to open it, or click its workspace path to open the workspace. Open **Bots**, beside **PRs**, for bot sessions and questions awaiting your answer.
+3. Use the sort button next to **Filter** to reverse **To do**. Use **Filter** to show or hide session sources in **To do** and **Working**.
 
 The first time you open the panel, a six-step guide points out the main controls. Skip it at any time or reopen it with **?**. Use **Settings** to set the guide language and choose whether the project map opens expanded. The **star** button opens the GitHub repository.
 
@@ -70,7 +70,7 @@ Let's get back to work 🙂
 
 ## Panel guide
 
-There are four tabs:
+There are five tabs:
 
 | Tab | What you get |
 | --- | --- |
@@ -78,6 +78,7 @@ There are four tabs:
 | 💬 **Sessions** | Everything waiting on you, everything working and, collapsed, the ones you already saw |
 | 🌳 **Worktrees** | Every worktree grouped by project, most recent first, with branch, PR (`draft`, `open`, `merged`) and checks |
 | 🔀 **PRs** | Every PR in your worktrees by what it needs: checks failing, checks running, ready for review, drafts and, collapsed, merged or closed |
+| **Bots** | Bot sessions and open questions that need your response |
 
 Each session's state reads from its icon:
 
@@ -113,11 +114,11 @@ With *Reduce motion* turned on in macOS, nothing moves.
   tool in progress) the worker adds by running `orca worktree ps --json`
   (read-only, cached for 4 s). If that fails, the panel keeps working and
   warns that those details are missing.
-- Agents without an open terminal (closed sessions) are left out.
+- The worker includes active bot chats and checks for Bot items with `needs_you` status. It also recognizes explicit intervention markers in the latest completed reply, even when Orca reports the turn as done.
 - **Idle:** the API sometimes still says "working" after a session was cut
   off without telling Orca (Esc, Ctrl-C, a half-finished exit). If
   `orca worktree ps` doesn't see that agent working, Pit Wall shows it as
-  idle and waiting on you, which is where it really is.
+  idle in To do.
 - **Background tasks:** Orca also keeps a session "working" while it watches
   a background task, even one that never ends, such as Claude Code's watch on
   an artifact it published. When the agent's own turn is over, Pit Wall shows
