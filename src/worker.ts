@@ -57,14 +57,23 @@ async function revealSession(workspaceId: string, sessionId?: string, paneKey?: 
     const { readMetadata } = require(join(runtime, 'profile/metadata.js'))
     const { sendRequest } = require(join(runtime, 'connection/transport.js'))
     const metadata = readMetadata(join(homedir(), 'Library/Application Support/Orca'))
-    if (sessionId) {
-      const response = await sendRequest(metadata, 'agentSession.reveal', { sessionId }, 4000)
-      if (response.ok && response.result?.ok) return true
+    const revealPane = async (worktreeId: string, key?: string): Promise<boolean> => {
+      const [tabId, leafId] = key?.split(':') ?? []
+      if (!worktreeId || !tabId || !leafId) return false
+      const response = await sendRequest(metadata, 'terminal.reveal', { worktreeId, tabId, leafId }, 4000)
+        .catch(() => null)
+      return response?.ok === true && response.result?.reveal?.navigated === true
     }
-    const [tabId, leafId] = paneKey?.split(':') ?? []
-    if (!workspaceId || !tabId || !leafId) return false
-    const response = await sendRequest(metadata, 'terminal.reveal', { worktreeId: workspaceId, tabId, leafId }, 4000)
-    return response.ok && response.result?.reveal?.navigated === true
+    if (await revealPane(workspaceId, paneKey)) return true
+    if (!sessionId) return false
+
+    // For a missing chat tab, publish it first. Publication alone does not focus the desktop.
+    const opened = await sendRequest(metadata, 'agentSession.reveal', { sessionId }, 4000)
+    if (!opened.ok || opened.result?.ok !== true) return false
+    const located = await sendRequest(metadata, 'agent.show', { id: 'orca_session_id:' + sessionId }, 4000)
+    const places: { worktreeId: string; paneKey?: string }[] = located.ok ? located.result?.places ?? [] : []
+    const place = places.find((entry) => entry.worktreeId === opened.result.workspaceId)
+    return !!place && await revealPane(place.worktreeId, place.paneKey)
   } catch {
     return false
   }
@@ -233,7 +242,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     if (await revealSession(workspaceId, sessionId, paneKey)) return { ok: true }
     if (!workspaceId) return { ok: false }
-    await orca.host.call('workspace.open', { workspaceId })
-    return { ok: true }
+    const { opened } = await orca.host.call('workspace.open', { workspaceId })
+    return { ok: opened === true }
   })
 }

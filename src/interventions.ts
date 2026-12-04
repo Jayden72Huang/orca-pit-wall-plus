@@ -79,9 +79,9 @@ export function addInterventions(snapshot: Snapshot, worktrees: CliWorktree[], i
   const waiting = [...snapshot.waiting]
   const working = [...snapshot.working]
   const targetMatches = (row: AgentRow, item: { sessionId?: string; paneKey?: string; terminalId?: string }) =>
-    (!!item.sessionId && item.sessionId === row.sessionId) ||
-    (!!item.paneKey && item.paneKey === row.paneKey) ||
-    (!!item.terminalId && item.terminalId === row.terminalId)
+    item.sessionId && row.sessionId ? item.sessionId === row.sessionId :
+      (!!item.paneKey && item.paneKey === row.paneKey) ||
+      (!!item.terminalId && item.terminalId === row.terminalId)
   const workspaceFor = (worktree: CliWorktree | undefined, id?: string) => {
     const identity = worktree?.identity?.key
     return snapshot.worktrees.find((row) => row.workspaceId === id ||
@@ -100,15 +100,17 @@ export function addInterventions(snapshot: Snapshot, worktrees: CliWorktree[], i
         !agent.subagents?.some((child) => child.state === 'working') ? nativeState : undefined
       const reported = (agent.mainAgent?.state ?? agent.state) === 'done' && agent.state === 'done' &&
         reportedIntervention(agent.lastAssistantMessage)
-      const botChatState = worktree.bot && structuredChat && (agent.state === 'working' || agent.state === 'done')
+      const chatState = structuredChat && (agent.state === 'working' || agent.state === 'done')
         ? agent.state : undefined
-      const state = waitingState ?? (reported ? 'waiting' : botChatState)
+      const state = waitingState ?? (reported ? 'waiting' : chatState)
       if (!state || (!sessionId && !terminalId)) continue
       const target = { sessionId, terminalId, paneKey: agent.paneKey }
       const waitingIndex = waiting.findIndex((row) => targetMatches(row, target))
-      if (waitingIndex >= 0 && isWaiting(waiting[waitingIndex].state)) continue
       const workingIndex = working.findIndex((row) => targetMatches(row, target))
       const existing = waiting[waitingIndex] ?? working[workingIndex]
+      const since = agent.mainAgent?.stateStartedAt ?? agent.stateStartedAt
+      const sameTurnReport = reported && (since === undefined || existing?.since === since)
+      if (existing && !sameTurnReport && (since === undefined || existing.since >= since)) continue
       if (waitingIndex >= 0) waiting.splice(waitingIndex, 1)
       if (workingIndex >= 0) working.splice(workingIndex, 1)
       const workspace = workspaceFor(worktree, worktree.worktreeId)
@@ -116,7 +118,7 @@ export function addInterventions(snapshot: Snapshot, worktrees: CliWorktree[], i
       rows.push({
         key: existing?.key ?? 'session:' + (sessionId ?? terminalId),
         state,
-        since: agent.mainAgent?.stateStartedAt ?? agent.stateStartedAt ?? snapshot.generatedAt,
+        since: since ?? snapshot.generatedAt,
         project: existing?.project ?? workspace?.project ?? worktree.displayName ?? 'Orca',
         workspace: existing?.workspace ?? workspace?.name ?? worktree.displayName ?? 'Orca',
         workspaceId: worktree.worktreeId,
@@ -134,17 +136,24 @@ export function addInterventions(snapshot: Snapshot, worktrees: CliWorktree[], i
   }
 
   for (const item of [...items].sort((a, b) => b.since - a.since)) {
-    const worktree = worktrees.find((row) => row.worktreeId === item.worktreeId ||
-      (!!item.sessionId && row.agents?.some((agent) =>
-        agent.orcaSessionId?.replace(/^orca_session_id:/, '') === item.sessionId)))
+    const sessionWorktree = item.sessionId === undefined ? undefined : worktrees.find((row) =>
+      row.agents?.some((agent) => agent.orcaSessionId?.replace(/^orca_session_id:/, '') === item.sessionId))
+    const worktree = sessionWorktree ?? worktrees.find((row) => row.worktreeId === item.worktreeId)
     const agent = worktree?.agents?.find((agent) =>
-      (!!item.sessionId && agent.orcaSessionId?.replace(/^orca_session_id:/, '') === item.sessionId) ||
-      (!!item.paneKey && agent.paneKey === item.paneKey))
+      item.sessionId && agent.orcaSessionId
+        ? agent.orcaSessionId.replace(/^orca_session_id:/, '') === item.sessionId
+        : !!item.paneKey && agent.paneKey === item.paneKey)
     const target = { ...item, terminalId: agent?.address?.startsWith('term_') ? agent.address : undefined }
     const waitingIndex = waiting.findIndex((row) => targetMatches(row, target))
     if (waitingIndex >= 0 && isWaiting(waiting[waitingIndex].state)) continue
     const workingIndex = working.findIndex((row) => targetMatches(row, target))
     const existing = waitingIndex >= 0 ? waiting[waitingIndex] : working[workingIndex]
+    const currentState = agent?.mainAgent?.state ?? agent?.state
+    const currentSince = agent?.mainAgent?.stateStartedAt ?? agent?.stateStartedAt
+    // A reminder belongs to the turn that produced it. A newer turn supersedes it.
+    const newerTurn = (state: string | undefined, since: number | undefined) =>
+      (state === 'working' || state === 'done') && since !== undefined && since > item.since
+    if (newerTurn(currentState, currentSince) || newerTurn(existing?.state, existing?.since)) continue
     const workspace = workspaceFor(worktree, item.worktreeId)
     const botName = item.botName ?? existing?.botName ?? worktree?.bot
     if (waitingIndex >= 0) waiting.splice(waitingIndex, 1)
@@ -169,5 +178,6 @@ export function addInterventions(snapshot: Snapshot, worktrees: CliWorktree[], i
     })
   }
   waiting.sort((a, b) => a.since - b.since)
+  working.sort((a, b) => b.since - a.since)
   return { ...snapshot, waiting, working }
 }

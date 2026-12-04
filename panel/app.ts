@@ -206,7 +206,9 @@ function openRow(row: AgentRow): void {
 function open(workspaceId: string, terminalId?: string | null, sessionId?: string, paneKey?: string, botChat?: BotChat): void {
   const input = { workspaceId, ...(terminalId ? { terminalId } : {}),
     ...(sessionId ? { sessionId } : {}), ...(paneKey ? { paneKey } : {}), ...(botChat ? { botChat } : {}) }
-  orca.plugin.request('open', input).catch((e: unknown) => {
+  orca.plugin.request('open', input, { timeoutMs: 22000 }).then(({ ok }) => {
+    if (!ok) throw new Error('Orca could not open this session or workspace.')
+  }).catch((e: unknown) => {
     error = `Could not open: ${e instanceof Error ? e.message : String(e)}`
     render()
   })

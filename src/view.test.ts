@@ -23,6 +23,8 @@ test('new session prompts select Waiting on you while bot prompts stay in Bots',
   assert.equal(queueAfterRefresh('todo', botOnly, combined), 'needs-you')
   assert.equal(queueAfterRefresh('working', combined, combined), 'working')
   assert.equal(queueAfterRefresh('needs-you', combined, botOnly), 'todo')
+  const resumed = { ...botOnly, working: [...botOnly.working, { ...pending, state: 'working' as const, since: NOW }] }
+  assert.equal(queueAfterRefresh('needs-you', combined, resumed), 'working')
   assert.deepEqual(buildView(combined, {}).bots.needsYou.map((row) => row.key), ['bot-prompt'])
   assert.deepEqual(buildView(combined, {}).needsYou.map((row) => row.key), [pending.key])
 })

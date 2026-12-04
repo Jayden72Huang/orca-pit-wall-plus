@@ -18,7 +18,12 @@ export type QueueFilter = 'needs-you' | 'todo' | 'working'
 
 export function queueAfterRefresh(current: QueueFilter, previous: Snapshot | null, next: Snapshot): QueueFilter {
   const pending = next.waiting.filter(needsMainQueue)
-  if (!pending.length) return current === 'needs-you' ? 'todo' : current
+  if (!pending.length) {
+    if (current !== 'needs-you') return current
+    const previouslyPending = new Set(previous?.waiting.filter(needsMainQueue).map((row) => row.sessionId ?? row.key))
+    return next.working.some((row) => !belongsToBot(row) && previouslyPending.has(row.sessionId ?? row.key))
+      ? 'working' : 'todo'
+  }
   const known = new Set(previous?.waiting.filter(needsMainQueue).map((row) => row.key))
   return pending.some((row) => !known.has(row.key)) ? 'needs-you' : current
 }

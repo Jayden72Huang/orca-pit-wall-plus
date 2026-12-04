@@ -4,6 +4,60 @@ import { buildSnapshot, flatten, type ApiWorkspace, type CliWorktree } from './m
 
 const NOW = 1_000_000_000
 
+test('a newer chat turn supersedes its persisted question without dropping a fresh request', () => {
+  const worktreeId = 'folder:design'
+  const snapshot = buildSnapshot([], null, NOW)
+  const reminder = {
+    id: 'old', title: 'Review draft', body: 'Please reply', state: 'waiting' as const,
+    worktreeId, sessionId: 'chat', since: NOW - 1000
+  }
+  const worktree = (state: string, stateStartedAt: number): CliWorktree => ({
+    worktreeId, agents: [{
+      address: 'orca_session_id:chat', orcaSessionId: 'chat', conversationName: 'Design chat',
+      state, stateStartedAt, mainAgent: { state, stateStartedAt }
+    }]
+  })
+
+  const waiting = addInterventions(snapshot, [worktree('done', NOW - 1500)], [reminder])
+  assert.deepEqual(waiting.waiting.map((row) => row.state), ['waiting'])
+
+  const resumed = addInterventions(snapshot, [worktree('working', NOW)], [reminder])
+  assert.equal(resumed.waiting.length, 0)
+  assert.deepEqual(resumed.working.map((row) => row.sessionId), ['chat'])
+
+  const finished = addInterventions(snapshot, [worktree('done', NOW)], [reminder])
+  assert.deepEqual(finished.waiting.map((row) => row.state), ['done'])
+
+  const fresh = addInterventions(snapshot, [worktree('done', NOW)], [{ ...reminder, since: NOW + 100 }])
+  assert.deepEqual(fresh.waiting.map((row) => row.state), ['waiting'])
+})
+
+test('the newest exact terminal state wins when the plugin API and CLI refresh at different times', () => {
+  const workspace: ApiWorkspace = {
+    id: 'worktree', kind: 'folder', name: 'Design', branch: null, agents: [
+      { terminalId: 'term_1', title: 'Design', agent: 'codex', state: 'waiting',
+        stateStartedAt: NOW - 6000, sessionId: 'provider-session' }
+    ]
+  }
+  const cli: CliWorktree = {
+    worktreeId: workspace.id, agents: [{
+      address: 'term_1', orcaSessionId: 'orca-session', state: 'working', stateStartedAt: NOW,
+      mainAgent: { state: 'working', stateStartedAt: NOW }
+    }]
+  }
+  const resumed = buildSnapshot([workspace], [cli], NOW)
+  assert.equal(resumed.working[0].since, NOW)
+  assert.equal(resumed.working[0].sessionId, 'orca-session')
+  assert.equal(resumed.waiting.length, 0)
+
+  workspace.agents[0].state = 'working'
+  workspace.agents[0].stateStartedAt = NOW + 3000
+  cli.agents![0].state = 'done'
+  const ahead = buildSnapshot([workspace], [cli], NOW + 3000)
+  assert.equal(ahead.working[0].since, NOW + 3000)
+  assert.equal(ahead.waiting.length, 0)
+})
+
 test('explicit intervention on a finished session and pending bot items are both actionable', () => {
   const worktreeId = 'folder:design'
   const workspace: ApiWorkspace = {

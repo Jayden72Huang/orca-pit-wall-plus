@@ -210,9 +210,11 @@ export function buildSnapshot(
       // one that never ends, such as an artifact watch. The agent's own turn says what it is doing:
       // done, asking, or waiting for a permission. A subagent still working keeps it working.
       const main = match?.mainAgent
+      const cliIsOlder = typeof match?.stateStartedAt === 'number' && agent.stateStartedAt > match.stateStartedAt + SAME_STATE_MS
       const settled =
         agent.state === 'working' &&
         !!cw &&
+        !cliIsOlder &&
         match?.state === 'working' &&
         isSettled(main?.state) &&
         !workingSubagent(match)
@@ -220,20 +222,27 @@ export function buildSnapshot(
           : null
       // The API can also keep "working" after a session is cut off (Esc, Ctrl-C, a crash). When the
       // CLI answered for this workspace and does not see it working, it is idle at its prompt.
-      const stale = agent.state === 'working' && !!cw && match?.state !== 'working'
+      const stale = agent.state === 'working' && !!cw && !cliIsOlder && match?.state !== 'working'
       const exactMatch = (agent.terminalId && agent.terminalId === match?.address) || sameAgentSession(agent, match)
+      const cliState = main?.state ?? match?.state
+      const cliSince = main?.stateStartedAt ?? match?.stateStartedAt
+      const resumed = exactMatch && (agent.state === 'waiting' || agent.state === 'blocked') &&
+        (cliState === 'working' || cliState === 'done') &&
+        typeof cliSince === 'number' && cliSince > agent.stateStartedAt + SAME_STATE_MS
       const agentKind = agent.agent || (exactMatch ? match?.agentType : undefined)
-      const sessionId = (agent.sessionId ?? (exactMatch ? match?.orcaSessionId : undefined))?.replace(/^orca_session_id:/, '')
+      // A toolkit session ID can belong to the provider, while reminders use Orca's ID.
+      const sessionId = ((exactMatch ? match?.orcaSessionId : undefined) ?? agent.sessionId)?.replace(/^orca_session_id:/, '')
       const row: AgentRow = {
         key: `${ws.id}|${ws.name}|${terminalId}|${index}`,
-        state: settled ? settled.state : stale ? 'idle' : agent.state,
-        since: settled?.since ?? agent.stateStartedAt,
+        state: resumed ? cliState : settled ? settled.state : stale ? 'idle' : agent.state,
+        since: resumed ? cliSince : settled?.since ?? agent.stateStartedAt,
         project,
         workspace: ws.name,
         workspaceId: ws.id,
         title,
         lastMessage: flatten(match?.lastAssistantMessage),
-        activity: agent.state === 'working' && !stale && !settled ? activityOf(match) : null,
+        activity: resumed ? (cliState === 'working' ? activityOf(match) : null)
+          : agent.state === 'working' && !stale && !settled ? activityOf(match) : null,
         terminalId,
         ...(sessionId ? { sessionId } : {}),
         ...(cw?.bot ? { botName: cw.bot } : {}),
